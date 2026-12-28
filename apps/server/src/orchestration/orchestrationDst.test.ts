@@ -2,6 +2,7 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import * as zlib from "node:zlib";
 
 import {
   CommandId,
@@ -27,6 +28,11 @@ import {
   makeSqlitePersistenceLive,
   SqlitePersistenceMemory,
 } from "../persistence/Layers/Sqlite.ts";
+import {
+  migrationBackupDirectory,
+  migrationBackupProvenancePath,
+  migrationRecoveryMarkerPath,
+} from "../persistence/MigrationBackup.ts";
 import { runMigrations } from "../persistence/Migrations.ts";
 import * as NodeSqliteClient from "../persistence/NodeSqliteClient.ts";
 import { OrchestrationCommandReceiptRepository } from "../persistence/Services/OrchestrationCommandReceipts.ts";
@@ -1591,6 +1597,277 @@ describe("Orchestration Deterministic Simulation Testing (DST)", () => {
 
             const walAfterShutdown = yield* Effect.promise(() => fs.stat(`${dbPath}-wal`));
             assert.equal(walAfterShutdown.size, 0);
+
+            const integrity = yield* sql<{
+              readonly integrity_check: string;
+            }>`PRAGMA integrity_check`;
+            assert.deepStrictEqual(integrity, [{ integrity_check: "ok" }]);
+            const fkViolations = yield* sql<Record<string, unknown>>`PRAGMA foreign_key_check`;
+            assert.deepStrictEqual(fkViolations, []);
+          }).pipe(Effect.provide(diskLayer));
+        } finally {
+          yield* Effect.promise(() => fs.rm(tempDir, { recursive: true, force: true }));
+        }
+      }),
+  );
+
+  it.effect(
+    "compresses settled migration backups with provenance updates and truncates WAL under low-disk pressure while respecting active recovery markers",
+    () =>
+      Effect.gen(function* () {
+        const rawTempDir = yield* Effect.promise(() =>
+          fs.mkdtemp(path.join(os.tmpdir(), "qooqi-orch-dst-lowdisk-")),
+        );
+        const tempDir = yield* Effect.promise(() => fs.realpath(rawTempDir));
+        const dbPath = path.join(tempDir, "state.sqlite");
+
+        try {
+          const diskLayer = OrchestrationEventStoreLive.pipe(
+            Layer.provideMerge(
+              Layer.effectDiscard(
+                Effect.gen(function* () {
+                  const sql = yield* SqlClient.SqlClient;
+                  yield* sql`PRAGMA auto_vacuum = INCREMENTAL;`;
+                  yield* sql`PRAGMA journal_mode = WAL;`;
+                  yield* sql`PRAGMA wal_autocheckpoint = 0;`;
+                  yield* sql`PRAGMA busy_timeout = 5000;`;
+                  yield* sql`PRAGMA foreign_keys = ON;`;
+                  yield* runMigrations();
+                }),
+              ).pipe(Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath }))),
+            ),
+          );
+
+          yield* Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const store = yield* OrchestrationEventStore;
+            const seededAt = "2026-07-06T00:00:00.000Z";
+            const nowMs = Date.parse(seededAt);
+            const projectId = ProjectId.makeUnsafe("dst-ld-proj");
+            const threadId = ThreadId.makeUnsafe("dst-ld-thread");
+            let model = createEmptyReadModel(seededAt);
+
+            const apply = (command: OrchestrationCommand) =>
+              Effect.gen(function* () {
+                const decided = yield* decideOrchestrationCommand({ command, readModel: model });
+                const emitted = Array.isArray(decided) ? decided : [decided];
+                for (const event of emitted) {
+                  const persisted = yield* store.append(event);
+                  model = yield* projectEvent(model, persisted);
+                }
+              });
+
+            yield* apply({
+              type: "project.create",
+              commandId: CommandId.makeUnsafe("dst-ld-proj-cmd"),
+              projectId,
+              title: "Low Disk Pressure Project",
+              workspaceRoot: "/tmp/dst-lowdisk",
+              defaultModelSelection: null,
+              createdAt: seededAt,
+            });
+            yield* apply({
+              type: "thread.create",
+              commandId: CommandId.makeUnsafe("dst-ld-thread-cmd"),
+              threadId,
+              projectId,
+              title: "Low Disk Pressure Thread",
+              modelSelection: { provider: "codex", model: "gpt-5-codex" },
+              interactionMode: "default",
+              runtimeMode: "full-access",
+              branch: null,
+              worktreePath: null,
+              createdAt: seededAt,
+            });
+            for (let index = 0; index < 4; index += 1) {
+              yield* apply({
+                type: "thread.activity.append",
+                commandId: CommandId.makeUnsafe(`dst-ld-act-${index}`),
+                threadId,
+                activity: {
+                  id: EventId.makeUnsafe(`dst-ld-ev-${index}`),
+                  tone: "tool",
+                  kind: "tool.completed",
+                  summary: `Low-disk activity ${index}`,
+                  payload: { index, blob: "z".repeat(4_096) },
+                  turnId: null,
+                  createdAt: seededAt,
+                },
+                createdAt: seededAt,
+              });
+            }
+
+            const backupDir = migrationBackupDirectory(dbPath);
+            const backupA = path.join(
+              backupDir,
+              "state.sqlite.pre-migration-v150-to-v159-20260706T000000000Z-11111111-1111-4111-8111-111111111111.sqlite",
+            );
+            const backupB = path.join(
+              backupDir,
+              "state.sqlite.pre-migration-v149-to-v150-20260705T000000000Z-22222222-2222-4222-8222-222222222222.sqlite",
+            );
+            const tempArtifact = path.join(
+              backupDir,
+              "state.sqlite.pre-migration-v150-to-v159-20260706T000000000Z-33333333-3333-4333-8333-333333333333.sqlite.tmp",
+            );
+            const backupABytes = Buffer.from("SQLite format 3\0" + "A".repeat(32_768), "utf8");
+            const backupBBytes = Buffer.from("SQLite format 3\0" + "B".repeat(24_576), "utf8");
+            const tempBytes = Buffer.from("in-flight-backup-temp-bytes", "utf8");
+
+            const provenancePath = migrationBackupProvenancePath(dbPath);
+            const recoveryMarkerPath = migrationRecoveryMarkerPath(dbPath);
+
+            yield* Effect.promise(async () => {
+              await fs.mkdir(backupDir, { recursive: true, mode: 0o700 });
+              await fs.writeFile(backupA, backupABytes, { mode: 0o600 });
+              await fs.writeFile(backupB, backupBBytes, { mode: 0o600 });
+              await fs.writeFile(tempArtifact, tempBytes, { mode: 0o600 });
+              await fs.writeFile(
+                provenancePath,
+                JSON.stringify({
+                  version: 1,
+                  databasePath: dbPath,
+                  backupPath: backupA,
+                  phase: "migration-completed",
+                  sourceVersion: "v150",
+                  targetVersion: 159,
+                  completedAt: seededAt,
+                }),
+                { mode: 0o600 },
+              );
+              await fs.writeFile(
+                recoveryMarkerPath,
+                JSON.stringify({
+                  version: 1,
+                  databasePath: dbPath,
+                  backupPath: backupA,
+                  phase: "migration-in-progress",
+                  sourceVersion: "v150",
+                  targetVersion: 159,
+                  startedAt: seededAt,
+                }),
+                { mode: 0o600 },
+              );
+            });
+
+            const lowDiskPolicy = {
+              ...resolveSqliteMaintenancePolicy({}),
+              walWatermarkBytes: 4_096,
+              lowDiskWalWatermarkBytes: 1_024,
+              eventCompactionEnabled: false,
+            };
+
+            // Phase 1: active recovery marker must prevent compressing any migration backups.
+            const guardedPass = yield* runSqliteMaintenancePass(
+              sql,
+              dbPath,
+              { lastOptimizeAtMs: nowMs, lastQuickCheckAtMs: nowMs },
+              {
+                policy: lowDiskPolicy,
+                nowMs: () => nowMs,
+                readDiskAvailableBytes: async () => 128 * 1024 * 1024,
+              },
+            );
+            assert.isTrue(guardedPass.report.lowDiskPressure);
+            const backupAStillRaw = yield* Effect.promise(() =>
+              fs
+                .stat(backupA)
+                .then(() => true)
+                .catch(() => false),
+            );
+            const backupAGzBeforeClear = yield* Effect.promise(() =>
+              fs
+                .stat(`${backupA}.gz`)
+                .then(() => true)
+                .catch(() => false),
+            );
+            assert.isTrue(backupAStillRaw);
+            assert.isFalse(backupAGzBeforeClear);
+
+            // Phase 2: once recovery marker is cleared, low-disk pressure compresses settled backups,
+            // rewrites provenance atomically, leaves .tmp untouched, and truncates the live WAL to 0 bytes.
+            yield* Effect.promise(() => fs.unlink(recoveryMarkerPath));
+            yield* apply({
+              type: "thread.activity.append",
+              commandId: CommandId.makeUnsafe("dst-ld-act-post-clear"),
+              threadId,
+              activity: {
+                id: EventId.makeUnsafe("dst-ld-ev-post-clear"),
+                tone: "tool",
+                kind: "tool.completed",
+                summary: "Post-clear WAL frame",
+                payload: { blob: "w".repeat(4_096) },
+                turnId: null,
+                createdAt: seededAt,
+              },
+              createdAt: seededAt,
+            });
+
+            const lowDiskPass = yield* runSqliteMaintenancePass(
+              sql,
+              dbPath,
+              { lastOptimizeAtMs: nowMs, lastQuickCheckAtMs: nowMs },
+              {
+                policy: lowDiskPolicy,
+                nowMs: () => nowMs + 1_000,
+                readDiskAvailableBytes: async () => 128 * 1024 * 1024,
+              },
+            );
+            assert.isTrue(lowDiskPass.report.lowDiskPressure);
+            assert.isTrue(lowDiskPass.report.compressedBackups);
+            assert.isTrue(lowDiskPass.report.checkpointedWal);
+            assert.isTrue(lowDiskPass.report.truncatedWal);
+            assert.isAbove(lowDiskPass.report.walBytesBefore, 0);
+            assert.equal(lowDiskPass.report.walBytesAfter, 0);
+
+            const [gzA, gzB, rawAExists, rawBExists, tempContent, provenanceRaw] =
+              yield* Effect.promise(() =>
+                Promise.all([
+                  fs.readFile(`${backupA}.gz`),
+                  fs.readFile(`${backupB}.gz`),
+                  fs
+                    .stat(backupA)
+                    .then(() => true)
+                    .catch(() => false),
+                  fs
+                    .stat(backupB)
+                    .then(() => true)
+                    .catch(() => false),
+                  fs.readFile(tempArtifact),
+                  fs.readFile(provenancePath, "utf8"),
+                ]),
+              );
+            assert.isFalse(rawAExists);
+            assert.isFalse(rawBExists);
+            assert.isBelow(gzA.byteLength, backupABytes.byteLength);
+            assert.isBelow(gzB.byteLength, backupBBytes.byteLength);
+            assert.deepStrictEqual(zlib.gunzipSync(gzA), backupABytes);
+            assert.deepStrictEqual(zlib.gunzipSync(gzB), backupBBytes);
+            assert.deepStrictEqual(tempContent, tempBytes);
+            assert.equal(
+              (JSON.parse(provenanceRaw) as { readonly backupPath: string }).backupPath,
+              `${backupA}.gz`,
+            );
+
+            // Phase 3: repeating low-disk maintenance is idempotent over already-compressed backups.
+            const repeatPass = yield* runSqliteMaintenancePass(sql, dbPath, lowDiskPass.nextState, {
+              policy: lowDiskPolicy,
+              nowMs: () => nowMs + 2_000,
+              readDiskAvailableBytes: async () => 128 * 1024 * 1024,
+            });
+            assert.isTrue(repeatPass.report.lowDiskPressure);
+            assert.isTrue(repeatPass.report.compressedBackups);
+            const gzAAfterRepeat = yield* Effect.promise(() => fs.readFile(`${backupA}.gz`));
+            assert.deepStrictEqual(zlib.gunzipSync(gzAAfterRepeat), backupABytes);
+
+            const allEvents = yield* Stream.runCollect(store.readAll()).pipe(
+              Effect.map((chunk) => Array.from(chunk)),
+            );
+            let replayed = createEmptyReadModel(seededAt);
+            for (const event of allEvents) {
+              replayed = yield* projectEvent(replayed, event);
+            }
+            assert.deepStrictEqual(replayed, model);
 
             const integrity = yield* sql<{
               readonly integrity_check: string;

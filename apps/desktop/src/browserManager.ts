@@ -1,4 +1,3 @@
-import * as Crypto from "node:crypto";
 import { hashBytesHex, sliceTightUint8Array, type BrowserPreviewWireResult } from "./ipcWireCodec";
 
 import {
@@ -32,12 +31,8 @@ import type {
   ThreadBrowserState,
   ThreadId,
 } from "@qooqi/contracts";
-import { isBrowserCopyLinkChord } from "@qooqi/shared/browserShortcuts";
 import {
   BROWSER_BLANK_URL as ABOUT_BLANK_URL,
-  BROWSER_AUTOMATION_VIEWPORT_HEIGHT,
-  BROWSER_AUTOMATION_VIEWPORT_WIDTH,
-  classifyBrowserWindowOpen,
   isBlankBrowserTabUrl,
   normalizeBrowserPageZoomFactor,
   normalizeBrowserUrlInput as normalizeUrlInput,
@@ -52,353 +47,82 @@ import {
   BrowserAnnotationCoordinator,
   type BrowserAnnotationRuntime,
 } from "./browserAnnotations/coordinator";
+import { isLocalFileUrl } from "./localHtmlPreviewProtocol";
 import {
-  isLocalFileUrl,
-  isLocalHtmlPreviewUrl,
-  isSameLocalHtmlPreviewGrant,
-} from "./localHtmlPreviewProtocol";
+  BACKGROUND_AUTOMATION_BOUNDS,
+  BROWSER_AUTOMATION_INPUT_RELEASE_GRACE_MS,
+  BROWSER_AUTOMATION_RUNTIME_USE_GRACE_MS,
+  BROWSER_AUTOMATION_WINDOW_OPEN_FALLBACK_MS,
+  BROWSER_DEFERRED_PUBLICATION_DELAY_MS,
+  BROWSER_INACTIVE_TAB_SUSPEND_DELAY_MS,
+  BROWSER_INACTIVE_TAB_SUSPEND_DELAY_PRESSURED_MS,
+  BROWSER_MAX_LIVE_TAB_RUNTIMES,
+  BROWSER_MAX_WARM_INACTIVE_RUNTIMES_PER_THREAD,
+  BROWSER_THREAD_SUSPEND_DELAY_MS,
+  LIVE_TAB_STATUS,
+  SUSPENDED_TAB_STATUS,
+  browserAutomationInputMatches,
+  browserPresentationSignature,
+  buildRuntimeKey,
+  canWebContentsGoBack,
+  canWebContentsGoForward,
+  cloneThreadState,
+  createBrowserTab,
+  defaultThreadBrowserState,
+  defaultTitleForUrl,
+  isAbortedNavigationError,
+  normalizeBounds,
+  screenshotFileNameForUrl,
+  suspendTabState,
+  syncTabStateFromRuntime,
+  syncThreadLastError,
+  type BrowserAutomationDownloadEvent,
+  type BrowserAutomationDownloadLease,
+  type BrowserAutomationDownloadListener,
+  type BrowserAutomationExpectedInput,
+  type BrowserAutomationPrepareNavigationInput,
+  type BrowserAutomationPrepareTabInput,
+  type BrowserAutomationSideEffectProvenance,
+  type BrowserAutomationVisibleRuntime,
+  type BrowserAutomationWindowOpenEvent,
+  type BrowserAutomationWindowOpenListener,
+  type BrowserCopyLinkListener,
+  type BrowserHumanControlListener,
+  type BrowserPerformanceSnapshot,
+  type BrowserStateListener,
+  type DesktopBrowserManagerOptions,
+  type EmbeddedPopupOptions,
+  type LiveTabRuntime,
+  type NativeBrowserViewVisibility,
+  type OAuthPopupContext,
+  type OAuthPopupRuntime,
+  type PendingAutomationWindowOpenCommit,
+  type PendingBrowserAutomationInput,
+  type PendingRuntimeSync,
+  type PendingStatePublication,
+  type PendingWindowOpenTask,
+} from "./browserManagerHelpers";
+import {
+  centerBrowserPopupWindow,
+  configureBrowserOAuthPopupRuntime,
+  configureBrowserRuntimeWebContents,
+  configureBrowserWindowOpenHandling,
+  evictBackgroundAutomationRuntimeBudget,
+  evictLiveTabRuntimeBudget,
+  suspendInactiveThreadTabs,
+  type BrowserRuntimeBudgetDeps,
+} from "./browserManagerRuntimeWiring";
 
 export { BROWSER_SESSION_PARTITION } from "./browserSessionPolicy";
-const BROWSER_INACTIVE_TAB_SUSPEND_DELAY_MS = 10 * 60_000;
-const BROWSER_INACTIVE_TAB_SUSPEND_DELAY_PRESSURED_MS = 60_000;
-const BROWSER_MAX_WARM_INACTIVE_RUNTIMES_PER_THREAD = 5;
-const BROWSER_MAX_LIVE_TAB_RUNTIMES = 12;
-const BROWSER_MAX_BACKGROUND_AUTOMATION_RUNTIMES = 4;
-// Browser tools have a 30 s maximum deadline; keep a newly acquired runtime out of the eviction pool until the action drains.
-const BROWSER_AUTOMATION_RUNTIME_USE_GRACE_MS = 31_000;
-const BROWSER_THREAD_SUSPEND_DELAY_MS = 5 * 60_000;
-const BROWSER_AUTOMATION_WINDOW_OPEN_FALLBACK_MS = 2_000;
-const BROWSER_DEFERRED_PUBLICATION_DELAY_MS = 16;
-const BROWSER_AUTOMATION_INPUT_RELEASE_GRACE_MS = 100;
-const BROWSER_ERROR_ABORTED = -3;
-
-type BrowserStateListener = (state: ThreadBrowserState) => void;
-type BrowserCopyLinkListener = (event: BrowserCopyLinkEvent) => void;
-type BrowserHumanControlListener = () => void;
-type BrowserAutomationWindowOpenListener = (event: BrowserAutomationWindowOpenEvent) => void;
-type BrowserAutomationDownloadListener = (event: BrowserAutomationDownloadEvent) => void;
-
-export type BrowserAutomationExpectedInput =
-  | {
-      readonly kind: "key";
-      readonly key: string;
-      readonly alt: boolean;
-      readonly control: boolean;
-      readonly meta: boolean;
-      readonly shift: boolean;
-    }
-  | {
-      readonly kind: "mouse";
-      readonly type: "mouseDown" | "mouseWheel" | "contextMenu";
-      readonly x: number;
-      readonly y: number;
-      readonly button?: "left" | "middle" | "right";
-    };
-
-interface PendingBrowserAutomationInput {
-  readonly signal: BrowserAutomationExpectedInput;
-  expiresAt: number;
-}
-
-interface BrowserAutomationDownloadLease {
-  readonly listener: BrowserAutomationDownloadListener;
-  readonly humanControlEpoch: number;
-}
-
-interface BrowserAutomationSideEffectProvenance {
-  readonly threadId: ThreadId;
-  readonly humanControlEpoch: number;
-}
-
-interface LiveTabRuntime {
-  key: string;
-  threadId: ThreadId;
-  tabId: string;
-  webContents: WebContents;
-  view: WebContentsView | null;
-  ownsWebContents: boolean;
-  listenerDisposers: Array<() => void>;
-  popupOpenerTabId?: string;
-}
-
-interface OAuthPopupContext {
-  threadId: ThreadId;
-  tabId: string;
-}
-
-interface OAuthPopupRuntime extends OAuthPopupContext {
-  window: BrowserWindow;
-  listenerDisposers: Array<() => void>;
-}
-
-interface NativeBrowserViewVisibility {
-  setVisible?: (visible: boolean) => void;
-}
-
-interface PendingRuntimeSync {
-  threadId: ThreadId;
-  tabId: string;
-  faviconUrls?: string[];
-}
-
-interface PendingWindowOpenTask {
-  readonly handle: ReturnType<typeof setImmediate>;
-  readonly sourceWebContents: WebContents;
-}
-
-interface PendingAutomationWindowOpenCommit {
-  readonly threadId: ThreadId;
-  readonly sourceTabId: string;
-  readonly sourceWebContents: WebContents;
-  readonly tab: BrowserTabState;
-  readonly fallbackTimer: ReturnType<typeof setTimeout>;
-}
-
-interface PendingStatePublication {
-  readonly handle: ReturnType<typeof setTimeout>;
-  readonly threadId: ThreadId;
-  readonly reattachActiveTab: boolean;
-  readonly initialNavigationTabId?: string;
-  readonly rendererGuestToReset?: WebContents;
-}
-
-const LIVE_TAB_STATUS: BrowserTabState["status"] = "live";
-const SUSPENDED_TAB_STATUS: BrowserTabState["status"] = "suspended";
-const BACKGROUND_AUTOMATION_BOUNDS: BrowserPanelBounds = {
-  x: 0,
-  y: 0,
-  width: BROWSER_AUTOMATION_VIEWPORT_WIDTH,
-  height: BROWSER_AUTOMATION_VIEWPORT_HEIGHT,
-};
-
-interface BrowserPerformanceSnapshot {
-  counters: {
-    setPanelBoundsCalls: number;
-    setPanelBoundsNoopSkips: number;
-    setPanelBoundsViewportUpdates: number;
-    stateEmitCalls: number;
-    stateEmitSkips: number;
-    stateCloneCount: number;
-    runtimeSyncQueueFlushes: number;
-    syncRuntimeStateCalls: number;
-    inactiveTabSuspendScheduled: number;
-    inactiveTabSuspendCancelled: number;
-    inactiveTabBudgetEvictions: number;
-    warmInactiveRuntimeCount: number;
-  };
-  trackedProcessIds: number[];
-}
-
-export interface BrowserAutomationVisibleRuntime {
-  readonly threadId: ThreadId;
-  readonly tabId: string;
-  readonly webContents: WebContents;
-  readonly expectAgentInput?: (signal: BrowserAutomationExpectedInput) => () => void;
-}
-
-export interface BrowserAutomationPrepareTabInput {
-  readonly threadId: ThreadId;
-  readonly url?: string;
-  readonly reuse: boolean;
-}
-
-export interface BrowserAutomationPrepareNavigationInput extends BrowserTabInput {
-  readonly url: string;
-}
-
-export interface BrowserAutomationWindowOpenEvent {
-  readonly threadId: ThreadId;
-  readonly sourceTabId: string;
-  readonly kind: "tab" | "popup" | "blocked";
-  readonly openedTabId: string | null;
-}
-
-export interface BrowserAutomationDownloadEvent {
-  readonly threadId: ThreadId;
-  readonly sourceTabId: string;
-}
-
-export interface DesktopBrowserManagerOptions {
-  onRuntimeReady?: (runtime: BrowserAutomationVisibleRuntime) => () => void;
-  onHumanControl?: (threadId: ThreadId) => void;
-  beforeInputEvent?: (event: Electron.Event, input: Electron.Input) => boolean;
-  annotationPreloadPath?: string;
-}
-
-function createBrowserTab(url = ABOUT_BLANK_URL): BrowserTabState {
-  return {
-    id: Crypto.randomUUID(),
-    url,
-    title: defaultTitleForUrl(url),
-    runtimeSurface: "native",
-    status: SUSPENDED_TAB_STATUS,
-    isLoading: false,
-    canGoBack: false,
-    canGoForward: false,
-    faviconUrl: null,
-    lastCommittedUrl: null,
-    lastError: null,
-  };
-}
-
-function defaultThreadBrowserState(threadId: ThreadId): ThreadBrowserState {
-  return {
-    threadId,
-    version: 0,
-    open: false,
-    activeTabId: null,
-    tabs: [],
-    lastError: null,
-  };
-}
-
-function cloneThreadState(state: ThreadBrowserState): ThreadBrowserState {
-  return {
-    ...state,
-    tabs: state.tabs.map((tab) => ({ ...tab })),
-  };
-}
-
-function defaultTitleForUrl(url: string): string {
-  if (url === ABOUT_BLANK_URL) {
-    return "New tab";
-  }
-
-  try {
-    const parsed = new URL(url);
-    return parsed.hostname || url;
-  } catch {
-    return url;
-  }
-}
-
-function screenshotFileNameForUrl(url: string): string {
-  const fallback = "browser";
-  try {
-    const hostname = new URL(url).hostname.trim().toLowerCase();
-    const normalizedHost = hostname.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-    return `${normalizedHost || fallback}-${Date.now()}.png`;
-  } catch {
-    return `${fallback}-${Date.now()}.png`;
-  }
-}
-
-function normalizeBounds(bounds: BrowserPanelBounds | null): BrowserPanelBounds | null {
-  if (!bounds) return null;
-  if (
-    !Number.isFinite(bounds.x) ||
-    !Number.isFinite(bounds.y) ||
-    !Number.isFinite(bounds.width) ||
-    !Number.isFinite(bounds.height)
-  ) {
-    return null;
-  }
-
-  const width = Math.max(0, Math.floor(bounds.width));
-  const height = Math.max(0, Math.floor(bounds.height));
-  if (width === 0 || height === 0) {
-    return null;
-  }
-
-  return {
-    x: Math.max(0, Math.floor(bounds.x)),
-    y: Math.max(0, Math.floor(bounds.y)),
-    width,
-    height,
-  };
-}
-
-function isAbortedNavigationError(error: unknown): boolean {
-  if (!(error instanceof Error)) {
-    return false;
-  }
-  return /ERR_ABORTED|\(-3\)/i.test(error.message);
-}
-
-function mapBrowserLoadError(errorCode: number): string {
-  switch (errorCode) {
-    case -102:
-      return "Connection refused.";
-    case -105:
-      return "Couldn't resolve this address.";
-    case -106:
-      return "You're offline.";
-    case -118:
-      return "This page took too long to respond.";
-    case -137:
-      return "A secure connection couldn't be established.";
-    case -200:
-      return "A secure connection couldn't be established.";
-    default:
-      return "Couldn't open this page.";
-  }
-}
-
-function buildRuntimeKey(threadId: ThreadId, tabId: string): string {
-  return `${threadId}:${tabId}`;
-}
-
-function browserBoundsSignature(bounds: BrowserPanelBounds | null): string {
-  if (!bounds) {
-    return "hidden";
-  }
-
-  return `${bounds.x}:${bounds.y}:${bounds.width}:${bounds.height}`;
-}
-
-function browserPresentationSignature(
-  bounds: BrowserPanelBounds | null,
-  pageZoomFactor: number,
-): string {
-  return `${browserBoundsSignature(bounds)}:zoom-${pageZoomFactor}`;
-}
-
-function isAllowedBrowserRuntimeNavigation(url: string, currentUrl: string): boolean {
-  if (url === ABOUT_BLANK_URL) return true;
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-      return true;
-    }
-    return isLocalHtmlPreviewUrl(url) && isSameLocalHtmlPreviewGrant(currentUrl, url);
-  } catch {
-    return false;
-  }
-}
-
-function normalizeAutomationKey(value: string): string {
-  if (value === "Space" || value === "Spacebar" || value === " ") {
-    return " ";
-  }
-  return value.toLocaleLowerCase("en-US");
-}
-
-function browserAutomationInputMatches(
-  expected: BrowserAutomationExpectedInput,
-  actual: BrowserAutomationExpectedInput,
-): boolean {
-  if (expected.kind !== actual.kind) return false;
-  if (expected.kind === "key" && actual.kind === "key") {
-    return (
-      normalizeAutomationKey(expected.key) === normalizeAutomationKey(actual.key) &&
-      expected.alt === actual.alt &&
-      expected.control === actual.control &&
-      expected.meta === actual.meta &&
-      expected.shift === actual.shift
-    );
-  }
-  if (expected.kind !== "mouse" || actual.kind !== "mouse") return false;
-  return (
-    expected.type === actual.type &&
-    (expected.button === undefined || expected.button === actual.button) &&
-    Math.abs(expected.x - actual.x) <= 1.5 &&
-    Math.abs(expected.y - actual.y) <= 1.5
-  );
-}
-
-type EmbeddedPopupOptions = Electron.BrowserWindowConstructorOptions & {
-  webContents?: WebContents;
-};
+export type {
+  BrowserAutomationDownloadEvent,
+  BrowserAutomationExpectedInput,
+  BrowserAutomationPrepareNavigationInput,
+  BrowserAutomationPrepareTabInput,
+  BrowserAutomationVisibleRuntime,
+  BrowserAutomationWindowOpenEvent,
+  DesktopBrowserManagerOptions,
+} from "./browserManagerHelpers";
 
 export class DesktopBrowserManager {
   private window: BrowserWindow | null = null;
@@ -667,92 +391,16 @@ export class DesktopBrowserManager {
     context: OAuthPopupContext,
     listenerDisposers: Array<() => void>,
   ): void {
-    const { threadId, tabId } = context;
-
-    const blockUnsafeMainFrameNavigation = (
-      details: Electron.Event<
-        Electron.WebContentsWillNavigateEventParams | Electron.WebContentsWillRedirectEventParams
-      >,
-      legacyUrl?: string,
-      _legacyIsSameDocument?: boolean,
-      legacyIsMainFrame?: boolean,
-    ) => {
-      const url = typeof details.url === "string" ? details.url : (legacyUrl ?? "");
-      const isMainFrame =
-        typeof details.isMainFrame === "boolean"
-          ? details.isMainFrame
-          : legacyIsMainFrame !== false;
-      if (isMainFrame && !isAllowedBrowserRuntimeNavigation(url, webContents.getURL())) {
-        details.preventDefault();
-      }
-    };
-    webContents.on("will-navigate", blockUnsafeMainFrameNavigation);
-    webContents.on("will-redirect", blockUnsafeMainFrameNavigation);
-    listenerDisposers.push(() => {
-      webContents.removeListener("will-navigate", blockUnsafeMainFrameNavigation);
-      webContents.removeListener("will-redirect", blockUnsafeMainFrameNavigation);
-    });
-
-    webContents.setWindowOpenHandler((details) => {
-      const { url } = details;
-      const automationGestureActive = this.isAutomationGestureActive(threadId, tabId);
-      const isWebUrl =
-        url.startsWith("http://") || url.startsWith("https://") || url === ABOUT_BLANK_URL;
-      if (!isWebUrl) {
-        if (automationGestureActive) {
-          this.emitAutomationWindowOpen({
-            threadId,
-            sourceTabId: tabId,
-            kind: "blocked",
-            openedTabId: null,
-          });
-        }
-        return { action: "deny" };
-      }
-
-      const kind = classifyBrowserWindowOpen({
-        url,
-        frameName: details.frameName,
-        features: details.features,
-        disposition: details.disposition,
-      });
-      if (kind === "popup") {
-        if (automationGestureActive) {
-          this.emitAutomationWindowOpen({
-            threadId,
-            sourceTabId: tabId,
-            kind: "popup",
-            openedTabId: null,
-          });
-        }
-        // Adopt Electron's child contents instead of reopening its URL: OAuth
-        // needs the original opener, POST body and window.close semantics.
-        return {
-          action: "allow",
-          overrideBrowserWindowOptions: this.sessionPolicy.buildOAuthPopupWindowOptions(
-            this.window,
-          ),
-          createWindow: (options) => this.createEmbeddedPopup({ threadId, tabId }, options, url),
-        };
-      }
-
-      // Electron waits synchronously for this decision; updating state here can make the renderer remove the source <webview> re-entrantly.
-      this.scheduleWindowOpenTab({
-        threadId,
-        sourceTabId: tabId,
-        sourceWebContents: webContents,
-        url,
-        automationGestureActive,
-      });
-      return { action: "deny" };
-    });
-
-    const didCreateWindow = (childWindow: BrowserWindow) => {
-      this.registerOAuthPopupWindow(childWindow, { threadId, tabId });
-    };
-    webContents.on("did-create-window", didCreateWindow);
-    listenerDisposers.push(() => {
-      webContents.removeListener("did-create-window", didCreateWindow);
+    configureBrowserWindowOpenHandling(webContents, context, listenerDisposers, {
+      sessionPolicy: this.sessionPolicy,
+      getWindow: () => this.window,
+      isAutomationGestureActive: (threadId, tabId) =>
+        this.isAutomationGestureActive(threadId, tabId),
+      emitAutomationWindowOpen: (event) => this.emitAutomationWindowOpen(event),
+      createEmbeddedPopup: (opener, options, url) => this.createEmbeddedPopup(opener, options, url),
+      scheduleWindowOpenTab: (input) => this.scheduleWindowOpenTab(input),
+      registerOAuthPopupWindow: (popup, popupContext) =>
+        this.registerOAuthPopupWindow(popup, popupContext),
     });
   }
 
@@ -1082,47 +730,13 @@ export class DesktopBrowserManager {
   }
 
   private configureOAuthPopupRuntime(runtime: OAuthPopupRuntime): void {
-    const { window: popup } = runtime;
-    const { webContents } = popup;
-    this.sessionPolicy.applyUserAgent(webContents);
-    const closeOnInput = (event: Electron.Event, input: Electron.Input) => {
-      if (input.type !== "keyDown") {
-        return;
-      }
-      this.markHumanControl(runtime.threadId);
-      const key = input.key.toLowerCase();
-      const isCloseChord =
-        key === "escape" ||
-        (key === "w" && !input.shift && !input.alt && (input.meta || input.control));
-      if (!isCloseChord) {
-        return;
-      }
-      event.preventDefault();
-      this.closePopupRuntime(runtime);
-    };
-    webContents.on("before-input-event", closeOnInput);
-    runtime.listenerDisposers.push(() => {
-      webContents.removeListener("before-input-event", closeOnInput);
-    });
-
-    const markPopupPointerControl = (_event: Electron.Event, input: Electron.MouseInputEvent) => {
-      if (
-        input.type === "mouseDown" ||
-        input.type === "mouseWheel" ||
-        input.type === "contextMenu"
-      ) {
-        this.markHumanControl(runtime.threadId);
-      }
-    };
-    webContents.on("before-mouse-event", markPopupPointerControl);
-    runtime.listenerDisposers.push(() => {
-      webContents.removeListener("before-mouse-event", markPopupPointerControl);
-    });
-
-    this.configureWindowOpenHandling(webContents, runtime, runtime.listenerDisposers);
-
-    popup.once("closed", () => {
-      this.removePopupRuntime(runtime);
+    configureBrowserOAuthPopupRuntime(runtime, {
+      sessionPolicy: this.sessionPolicy,
+      markHumanControl: (threadId) => this.markHumanControl(threadId),
+      closePopupRuntime: (target) => this.closePopupRuntime(target),
+      removePopupRuntime: (target) => this.removePopupRuntime(target),
+      configureWindowOpenHandling: (webContents, context, listenerDisposers) =>
+        this.configureWindowOpenHandling(webContents, context, listenerDisposers),
     });
   }
 
@@ -1144,28 +758,7 @@ export class DesktopBrowserManager {
   }
 
   private centerPopupWindow(runtime: OAuthPopupRuntime): void {
-    const parent = this.window;
-    const popup = runtime.window;
-    if (!parent || parent.isDestroyed() || popup.isDestroyed()) {
-      return;
-    }
-    const parentBounds = parent.getBounds();
-    const popupBounds = popup.getBounds();
-    const nextBounds = {
-      x: Math.round(parentBounds.x + (parentBounds.width - popupBounds.width) / 2),
-      y: Math.round(parentBounds.y + (parentBounds.height - popupBounds.height) / 2),
-      width: popupBounds.width,
-      height: popupBounds.height,
-    };
-    if (
-      popupBounds.x === nextBounds.x &&
-      popupBounds.y === nextBounds.y &&
-      popupBounds.width === nextBounds.width &&
-      popupBounds.height === nextBounds.height
-    ) {
-      return;
-    }
-    popup.setBounds(nextBounds);
+    centerBrowserPopupWindow(this.window, runtime.window);
   }
 
   private updatePopupWindowsForThread(threadId: ThreadId): void {
@@ -2367,48 +1960,29 @@ export class DesktopBrowserManager {
     this.enforceBackgroundAutomationRuntimeBudget();
   }
 
-  private enforceLiveTabRuntimeBudget(): void {
-    const ownedRuntimes = [...this.runtimes.values()].filter((runtime) => runtime.ownsWebContents);
-    let excess = ownedRuntimes.length - BROWSER_MAX_LIVE_TAB_RUNTIMES;
-    if (excess <= 0) return;
+  private getRuntimeBudgetDeps(): BrowserRuntimeBudgetDeps {
+    return {
+      runtimes: this.runtimes,
+      popupRuntimes: this.popupRuntimes,
+      states: this.states,
+      automationRuntimeKeys: this.automationRuntimeKeys,
+      automationRuntimeProtectedUntilByKey: this.automationRuntimeProtectedUntilByKey,
+      runtimeLastActiveAtByKey: this.runtimeLastActiveAtByKey,
+      getAttachedRuntimeKey: () => this.attachedRuntimeKey,
+      getActiveThreadId: () => this.activeThreadId,
+      isEmbeddedPopupFamily: (threadId, tabId) => this.isEmbeddedPopupFamily(threadId, tabId),
+      getTab: (state, tabId) => this.getTab(state, tabId),
+      destroyRuntime: (threadId, tabId) => this.destroyRuntime(threadId, tabId),
+      markThreadStateChanged: (threadId) => this.markThreadStateChanged(threadId),
+      emitState: (threadId) => this.emitState(threadId),
+      recordBudgetEviction: () => {
+        this.perfCounters.inactiveTabBudgetEvictions += 1;
+      },
+    };
+  }
 
-    const now = Date.now();
-    const popupOwnerRuntimeKeys = new Set(
-      [...this.popupRuntimes.values()].map((popup) => buildRuntimeKey(popup.threadId, popup.tabId)),
-    );
-    const evictionCandidates = ownedRuntimes
-      .filter(
-        (runtime) =>
-          runtime.key !== this.attachedRuntimeKey &&
-          !(
-            runtime.threadId === this.activeThreadId &&
-            this.states.get(runtime.threadId)?.activeTabId === runtime.tabId
-          ) &&
-          !this.isEmbeddedPopupFamily(runtime.threadId, runtime.tabId) &&
-          !popupOwnerRuntimeKeys.has(runtime.key) &&
-          (this.automationRuntimeProtectedUntilByKey.get(runtime.key) ?? 0) <= now,
-      )
-      .toSorted(
-        (left, right) =>
-          (this.runtimeLastActiveAtByKey.get(left.key) ?? 0) -
-          (this.runtimeLastActiveAtByKey.get(right.key) ?? 0),
-      );
-    const changedThreadIds = new Set<ThreadId>();
-    for (const runtime of evictionCandidates) {
-      if (excess <= 0) break;
-      const state = this.states.get(runtime.threadId);
-      const tab = state ? this.getTab(state, runtime.tabId) : null;
-      this.destroyRuntime(runtime.threadId, runtime.tabId);
-      if (state && tab && (suspendTabState(tab) || syncThreadLastError(state))) {
-        changedThreadIds.add(runtime.threadId);
-      }
-      excess -= 1;
-      this.perfCounters.inactiveTabBudgetEvictions += 1;
-    }
-    for (const threadId of changedThreadIds) {
-      this.markThreadStateChanged(threadId);
-      this.emitState(threadId);
-    }
+  private enforceLiveTabRuntimeBudget(): void {
+    evictLiveTabRuntimeBudget(this.getRuntimeBudgetDeps());
   }
 
   private enforceBackgroundAutomationRuntimeBudget(): void {
@@ -2419,116 +1993,32 @@ export class DesktopBrowserManager {
       this.backgroundAutomationEvictionTimer = null;
     }
 
-    // An OAuth popup is a live user interaction even when its opener's panel is
-    // hidden. Evicting that opener would sever window.opener and break sign-in.
-    const popupOwnerRuntimeKeys = new Set(
-      [...this.popupRuntimes.values()].map((popup) => buildRuntimeKey(popup.threadId, popup.tabId)),
-    );
-    const backgroundRuntimes = [...this.runtimes.values()].filter(
-      (runtime) =>
-        runtime.ownsWebContents &&
-        runtime.key !== this.attachedRuntimeKey &&
-        !this.isEmbeddedPopupFamily(runtime.threadId, runtime.tabId) &&
-        !popupOwnerRuntimeKeys.has(runtime.key) &&
-        this.automationRuntimeKeys.has(runtime.key),
-    );
-    let excess = backgroundRuntimes.length - BROWSER_MAX_BACKGROUND_AUTOMATION_RUNTIMES;
-    if (excess <= 0) return;
+    const nextRetryMs = evictBackgroundAutomationRuntimeBudget(this.getRuntimeBudgetDeps());
+    if (nextRetryMs === null) return;
 
-    const now = Date.now();
-    const evictionCandidates = backgroundRuntimes
-      .filter((runtime) => (this.automationRuntimeProtectedUntilByKey.get(runtime.key) ?? 0) <= now)
-      .toSorted(
-        (left, right) =>
-          (this.runtimeLastActiveAtByKey.get(left.key) ?? 0) -
-          (this.runtimeLastActiveAtByKey.get(right.key) ?? 0),
-      );
-    const changedThreadIds = new Set<ThreadId>();
-
-    for (const runtime of evictionCandidates) {
-      if (excess <= 0) break;
-      const state = this.states.get(runtime.threadId);
-      const tab = state ? this.getTab(state, runtime.tabId) : null;
-      this.destroyRuntime(runtime.threadId, runtime.tabId);
-      if (state && tab) {
-        const didChange = suspendTabState(tab);
-        if (syncThreadLastError(state) || didChange) {
-          changedThreadIds.add(runtime.threadId);
-        }
-      }
-      excess -= 1;
-      this.perfCounters.inactiveTabBudgetEvictions += 1;
-    }
-
-    for (const threadId of changedThreadIds) {
-      this.markThreadStateChanged(threadId);
-      this.emitState(threadId);
-    }
-
-    if (excess <= 0) return;
-    const nextProtectionExpiry = backgroundRuntimes
-      .map((runtime) => this.automationRuntimeProtectedUntilByKey.get(runtime.key) ?? 0)
-      .filter((protectedUntil) => protectedUntil > now)
-      .toSorted((left, right) => left - right)[0];
-    if (nextProtectionExpiry === undefined) return;
-
-    this.backgroundAutomationEvictionTimer = setTimeout(
-      () => {
-        this.backgroundAutomationEvictionTimer = null;
-        this.enforceBackgroundAutomationRuntimeBudget();
-      },
-      Math.max(1, nextProtectionExpiry - now + 1),
-    );
+    this.backgroundAutomationEvictionTimer = setTimeout(() => {
+      this.backgroundAutomationEvictionTimer = null;
+      this.enforceBackgroundAutomationRuntimeBudget();
+    }, nextRetryMs);
     this.backgroundAutomationEvictionTimer.unref();
   }
 
   private suspendInactiveTabs(threadId: ThreadId, activeTabId: string | null): boolean {
-    const state = this.states.get(threadId);
-    if (!state) {
-      return false;
-    }
-
-    let didChange = false;
-    const inactiveRuntimeTabIds = state.tabs
-      .filter((tab) => tab.id !== activeTabId)
-      .filter((tab) => this.runtimes.has(buildRuntimeKey(threadId, tab.id)))
-      .toSorted((left, right) => {
-        const leftKey = buildRuntimeKey(threadId, left.id);
-        const rightKey = buildRuntimeKey(threadId, right.id);
-        return (
-          (this.runtimeLastActiveAtByKey.get(rightKey) ?? 0) -
-          (this.runtimeLastActiveAtByKey.get(leftKey) ?? 0)
-        );
-      });
-    const warmRuntimeTabIds = new Set(
-      inactiveRuntimeTabIds
-        .slice(0, BROWSER_MAX_WARM_INACTIVE_RUNTIMES_PER_THREAD)
-        .map((tab) => tab.id),
-    );
-
-    for (const tab of state.tabs) {
-      if (tab.id === activeTabId || this.isEmbeddedPopupFamily(threadId, tab.id)) {
-        this.clearTabSuspendTimer(threadId, tab.id);
-        continue;
-      }
-
-      const runtime = this.runtimes.get(buildRuntimeKey(threadId, tab.id));
-      if (runtime) {
-        if (warmRuntimeTabIds.has(tab.id)) {
-          this.scheduleInactiveTabSuspend(threadId, tab.id);
-          continue;
-        }
-
+    return suspendInactiveThreadTabs(threadId, activeTabId, {
+      states: this.states,
+      runtimes: this.runtimes,
+      runtimeLastActiveAtByKey: this.runtimeLastActiveAtByKey,
+      isEmbeddedPopupFamily: (targetThreadId, tabId) =>
+        this.isEmbeddedPopupFamily(targetThreadId, tabId),
+      clearTabSuspendTimer: (targetThreadId, tabId) =>
+        this.clearTabSuspendTimer(targetThreadId, tabId),
+      scheduleInactiveTabSuspend: (targetThreadId, tabId) =>
+        this.scheduleInactiveTabSuspend(targetThreadId, tabId),
+      destroyRuntime: (targetThreadId, tabId) => this.destroyRuntime(targetThreadId, tabId),
+      recordBudgetEviction: () => {
         this.perfCounters.inactiveTabBudgetEvictions += 1;
-        this.destroyRuntime(threadId, tab.id);
-        didChange = suspendTabState(tab) || didChange;
-        continue;
-      }
-
-      didChange = suspendTabState(tab) || didChange;
-    }
-
-    return didChange;
+      },
+    });
   }
 
   private scheduleThreadSuspend(threadId: ThreadId): void {
@@ -2911,219 +2401,28 @@ export class DesktopBrowserManager {
   }
 
   private configureRuntimeWebContents(runtime: LiveTabRuntime): void {
-    const { threadId, tabId, webContents } = runtime;
-    const releaseObserver = this.options.onRuntimeReady?.({ threadId, tabId, webContents });
-    if (releaseObserver) runtime.listenerDisposers.push(releaseObserver);
-
-    this.sessionPolicy.applyUserAgent(webContents);
-
-    this.configureWindowOpenHandling(webContents, runtime, runtime.listenerDisposers);
-
-    // The native page owns keyboard focus, so the renderer never sees the shell's zoom fallback or copy-link chord.
-    const beforeInputEvent = (event: Electron.Event, input: Electron.Input) => {
-      if (this.options.beforeInputEvent?.(event, input)) {
-        return;
-      }
-      if (input.type !== "keyDown") {
-        return;
-      }
-      if (
-        this.consumeExpectedAutomationInput(threadId, tabId, {
-          kind: "key",
-          key: input.key,
-          alt: input.alt === true,
-          control: input.control === true,
-          meta: input.meta === true,
-          shift: input.shift === true,
-        })
-      ) {
-        return;
-      }
-      this.markHumanControl(threadId);
-      const matches = isBrowserCopyLinkChord(
-        {
-          meta: input.meta,
-          ctrl: input.control,
-          shift: input.shift,
-          alt: input.alt,
-          key: input.key,
-        },
-        process.platform === "darwin",
-      );
-      if (!matches) {
-        return;
-      }
-      event.preventDefault();
-      this.copyTabLink(threadId, tabId);
-    };
-    webContents.on("before-input-event", beforeInputEvent);
-    runtime.listenerDisposers.push(() => {
-      webContents.removeListener("before-input-event", beforeInputEvent);
-    });
-
-    const beforeMouseEvent = (_event: Electron.Event, input: Electron.MouseInputEvent) => {
-      if (
-        input.type === "mouseDown" ||
-        input.type === "mouseWheel" ||
-        input.type === "contextMenu"
-      ) {
-        if (
-          this.consumeExpectedAutomationInput(threadId, tabId, {
-            kind: "mouse",
-            type: input.type,
-            x: input.x,
-            y: input.y,
-            ...(input.button === undefined ? {} : { button: input.button }),
-          })
-        ) {
-          return;
-        }
-        this.markHumanControl(threadId);
-      }
-    };
-    webContents.on("before-mouse-event", beforeMouseEvent);
-    runtime.listenerDisposers.push(() => {
-      webContents.removeListener("before-mouse-event", beforeMouseEvent);
-    });
-
-    const pageTitleUpdated = (event: Electron.Event) => {
-      event.preventDefault();
-      this.queueRuntimeStateSync(threadId, tabId);
-    };
-    webContents.on("page-title-updated", pageTitleUpdated);
-    runtime.listenerDisposers.push(() => {
-      webContents.removeListener("page-title-updated", pageTitleUpdated);
-    });
-
-    const pageFaviconUpdated = (_event: Electron.Event, faviconUrls: string[]) => {
-      this.queueRuntimeStateSync(threadId, tabId, faviconUrls);
-    };
-    webContents.on("page-favicon-updated", pageFaviconUpdated);
-    runtime.listenerDisposers.push(() => {
-      webContents.removeListener("page-favicon-updated", pageFaviconUpdated);
-    });
-
-    const didStartLoading = () => {
-      this.queueRuntimeStateSync(threadId, tabId);
-    };
-    webContents.on("did-start-loading", didStartLoading);
-    runtime.listenerDisposers.push(() => {
-      webContents.removeListener("did-start-loading", didStartLoading);
-    });
-
-    const didStopLoading = () => {
-      this.queueRuntimeStateSync(threadId, tabId);
-      this.annotations.recoverNavigation(threadId, tabId, webContents.id);
-    };
-    webContents.on("did-stop-loading", didStopLoading);
-    runtime.listenerDisposers.push(() => {
-      webContents.removeListener("did-stop-loading", didStopLoading);
-    });
-
-    const didNavigate = () => {
-      const state = this.states.get(threadId);
-      const tab = state ? this.getTab(state, tabId) : null;
-      if (state && tab && tab.lastError !== null) {
-        tab.lastError = null;
-        syncThreadLastError(state);
-        this.markThreadStateChanged(threadId);
-        this.emitState(threadId);
-      }
-      this.queueRuntimeStateSync(threadId, tabId);
-    };
-    webContents.on("did-navigate", didNavigate);
-    runtime.listenerDisposers.push(() => {
-      webContents.removeListener("did-navigate", didNavigate);
-    });
-
-    const didStartNavigation = (
-      _event: Electron.Event,
-      _url: string,
-      _isInPlace: boolean,
-      isMainFrame: boolean,
-    ) => {
-      if (isMainFrame && !_isInPlace) {
-        this.annotations.handleNavigation(threadId, tabId, webContents.id);
-      }
-    };
-    webContents.on("did-start-navigation", didStartNavigation);
-    runtime.listenerDisposers.push(() => {
-      webContents.removeListener("did-start-navigation", didStartNavigation);
-    });
-
-    const didNavigateInPage = () => {
-      this.queueRuntimeStateSync(threadId, tabId);
-      this.annotations.handleInPageNavigation(threadId, tabId, webContents.id);
-    };
-    webContents.on("did-navigate-in-page", didNavigateInPage);
-    runtime.listenerDisposers.push(() => {
-      webContents.removeListener("did-navigate-in-page", didNavigateInPage);
-    });
-
-    const didFailLoad = (
-      _event: Electron.Event,
-      errorCode: number,
-      _errorDescription: string,
-      validatedURL: string,
-      isMainFrame: boolean,
-    ) => {
-      if (!isMainFrame) {
-        return;
-      }
-      this.annotations.recoverNavigation(threadId, tabId, webContents.id);
-      if (errorCode === BROWSER_ERROR_ABORTED) return;
-
-      const state = this.states.get(threadId);
-      const tab = state ? this.getTab(state, tabId) : null;
-      if (!state || !tab) {
-        return;
-      }
-
-      tab.url = validatedURL ? this.sessionPolicy.resolveDisplayUrl(validatedURL) : tab.url;
-      tab.title = defaultTitleForUrl(tab.url);
-      tab.isLoading = false;
-      tab.lastError = mapBrowserLoadError(errorCode);
-      syncThreadLastError(state);
-      this.markThreadStateChanged(threadId);
-      this.emitState(threadId);
-    };
-    webContents.on("did-fail-load", didFailLoad);
-    runtime.listenerDisposers.push(() => {
-      webContents.removeListener("did-fail-load", didFailLoad);
-    });
-
-    let runtimeLossHandled = false;
-    const handleRuntimeLoss = () => {
-      // Electron can report both a crash and destruction; only the runtime that installed this may invalidate the tab.
-      if (runtimeLossHandled || this.runtimes.get(runtime.key) !== runtime) {
-        return;
-      }
-      runtimeLossHandled = true;
-      if (runtime.popupOpenerTabId) {
-        this.closeEmbeddedPopup(runtime);
-        return;
-      }
-      const state = this.states.get(threadId);
-      const tab = state ? this.getTab(state, tabId) : null;
-      this.destroyRuntime(threadId, tabId);
-      if (state && tab) {
-        tab.status = "suspended";
-        tab.isLoading = false;
-        tab.lastError = "This tab stopped unexpectedly.";
-        syncThreadLastError(state);
-        this.markThreadStateChanged(threadId);
-        this.emitState(threadId);
-      }
-      const bounds = this.getVisibleBoundsForThread(threadId);
-      if (this.activeThreadId === threadId && bounds) {
-        this.attachActiveTab(threadId, bounds);
-      }
-    };
-    webContents.on("render-process-gone", handleRuntimeLoss);
-    webContents.on("destroyed", handleRuntimeLoss);
-    runtime.listenerDisposers.push(() => {
-      webContents.removeListener("render-process-gone", handleRuntimeLoss);
-      webContents.removeListener("destroyed", handleRuntimeLoss);
+    configureBrowserRuntimeWebContents(runtime, {
+      options: this.options,
+      sessionPolicy: this.sessionPolicy,
+      annotations: this.annotations,
+      states: this.states,
+      runtimes: this.runtimes,
+      getActiveThreadId: () => this.activeThreadId,
+      getTab: (state, tabId) => this.getTab(state, tabId),
+      configureWindowOpenHandling: (webContents, context, listenerDisposers) =>
+        this.configureWindowOpenHandling(webContents, context, listenerDisposers),
+      consumeExpectedAutomationInput: (threadId, tabId, actual) =>
+        this.consumeExpectedAutomationInput(threadId, tabId, actual),
+      markHumanControl: (threadId) => this.markHumanControl(threadId),
+      copyTabLink: (threadId, tabId) => this.copyTabLink(threadId, tabId),
+      queueRuntimeStateSync: (threadId, tabId, faviconUrls) =>
+        this.queueRuntimeStateSync(threadId, tabId, faviconUrls),
+      markThreadStateChanged: (threadId) => this.markThreadStateChanged(threadId),
+      emitState: (threadId) => this.emitState(threadId),
+      closeEmbeddedPopup: (target) => this.closeEmbeddedPopup(target),
+      destroyRuntime: (threadId, tabId) => this.destroyRuntime(threadId, tabId),
+      getVisibleBoundsForThread: (threadId) => this.getVisibleBoundsForThread(threadId),
+      attachActiveTab: (threadId, bounds) => this.attachActiveTab(threadId, bounds),
     });
   }
 
@@ -3630,104 +2929,4 @@ export class DesktopBrowserManager {
       listener(snapshot);
     }
   }
-}
-
-function setIfChanged<T>(current: T, next: T, apply: (value: T) => void): boolean {
-  if (Object.is(current, next)) {
-    return false;
-  }
-  apply(next);
-  return true;
-}
-
-function suspendTabState(tab: BrowserTabState): boolean {
-  let didChange = false;
-  didChange =
-    setIfChanged(tab.status, SUSPENDED_TAB_STATUS, (value) => {
-      tab.status = value;
-    }) || didChange;
-  didChange =
-    setIfChanged(tab.isLoading, false, (value) => {
-      tab.isLoading = value;
-    }) || didChange;
-  didChange =
-    setIfChanged(tab.canGoBack, false, (value) => {
-      tab.canGoBack = value;
-    }) || didChange;
-  didChange =
-    setIfChanged(tab.canGoForward, false, (value) => {
-      tab.canGoForward = value;
-    }) || didChange;
-  return didChange;
-}
-
-function syncTabStateFromRuntime(
-  state: ThreadBrowserState,
-  tab: BrowserTabState,
-  webContents: WebContents,
-  resolveDisplayUrl: (url: string) => string,
-  faviconUrls?: string[],
-): boolean {
-  const currentUrl = resolveDisplayUrl(webContents.getURL());
-  const nextUrl = currentUrl || tab.url;
-  const nextTitle = webContents.getTitle();
-  let didChange = false;
-  didChange =
-    setIfChanged(tab.status, LIVE_TAB_STATUS, (value) => {
-      tab.status = value;
-    }) || didChange;
-  didChange =
-    setIfChanged(tab.url, nextUrl, (value) => {
-      tab.url = value;
-    }) || didChange;
-  const resolvedTitle =
-    !nextTitle || nextTitle === ABOUT_BLANK_URL ? defaultTitleForUrl(nextUrl) : nextTitle;
-  didChange =
-    setIfChanged(tab.title, resolvedTitle, (value) => {
-      tab.title = value;
-    }) || didChange;
-  didChange =
-    setIfChanged(tab.isLoading, webContents.isLoading(), (value) => {
-      tab.isLoading = value;
-    }) || didChange;
-  didChange =
-    setIfChanged(tab.canGoBack, canWebContentsGoBack(webContents), (value) => {
-      tab.canGoBack = value;
-    }) || didChange;
-  didChange =
-    setIfChanged(tab.canGoForward, canWebContentsGoForward(webContents), (value) => {
-      tab.canGoForward = value;
-    }) || didChange;
-  didChange =
-    setIfChanged(tab.lastCommittedUrl, currentUrl || tab.lastCommittedUrl, (value) => {
-      tab.lastCommittedUrl = value;
-    }) || didChange;
-  if (faviconUrls) {
-    didChange =
-      setIfChanged(tab.faviconUrl, faviconUrls[0] ?? tab.faviconUrl, (value) => {
-        tab.faviconUrl = value;
-      }) || didChange;
-  }
-  didChange = syncThreadLastError(state) || didChange;
-  return didChange;
-}
-
-function canWebContentsGoBack(webContents: WebContents): boolean {
-  return webContents.navigationHistory?.canGoBack() ?? webContents.canGoBack();
-}
-
-function canWebContentsGoForward(webContents: WebContents): boolean {
-  return webContents.navigationHistory?.canGoForward() ?? webContents.canGoForward();
-}
-
-function syncThreadLastError(state: ThreadBrowserState): boolean {
-  const activeTab =
-    (state.activeTabId ? state.tabs.find((tab) => tab.id === state.activeTabId) : undefined) ??
-    state.tabs[0];
-  const nextLastError = activeTab?.lastError ?? null;
-  if (state.lastError === nextLastError) {
-    return false;
-  }
-  state.lastError = nextLastError;
-  return true;
 }
