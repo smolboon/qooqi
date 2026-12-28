@@ -19,6 +19,7 @@ import { platformMigrationSnapshotCopier } from "../MigrationSnapshotCopier.ts";
 import { ensurePrivateFileSync, repairPrivateFile } from "../../privatePathPermissions.ts";
 import { resolveSqliteMemoryBudget } from "../sqliteMemoryBudget.ts";
 import {
+  resolveSqliteMaintenancePolicy,
   runSqliteShutdownMaintenance,
   startSqliteMaintenanceAutopilot,
 } from "../SqliteMaintenance.ts";
@@ -177,6 +178,11 @@ const makeSetup = ({
         yield* Effect.logWarning("SQLite WAL journal mode could not be enabled", {
           resultingJournalMode: journalMode ?? "unknown",
         });
+      }
+      if (dbPath) {
+        // Cap persistent WAL file size so post-spike checkpoints physically shrink -wal instead of retaining default -1 (unlimited) space.
+        const walLimitBytes = resolveSqliteMaintenancePolicy().walWatermarkBytes;
+        yield* sql`PRAGMA journal_size_limit = ${sql.literal(String(walLimitBytes))};`;
       }
       // synchronous=NORMAL under WAL can lose the last commits on OS crash or power loss; accepted because FULL's per-commit fsync is too costly.
       yield* sql`PRAGMA synchronous = NORMAL;`;

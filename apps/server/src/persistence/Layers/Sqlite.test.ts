@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { runSqliteRollbackProbe } from "./sqliteRollbackProbe.ts";
 import { makeSqlitePersistenceLive } from "./Sqlite.ts";
 import { resolveSqliteMemoryBudget } from "../sqliteMemoryBudget.ts";
+import { resolveSqliteMaintenancePolicy } from "../SqliteMaintenance.ts";
 import {
   reclaimFreedSqlitePages,
   reclaimLegacySqliteDatabase,
@@ -280,10 +281,16 @@ describe("SQLite persistence", () => {
         const [mmapSize] = yield* sql<{ readonly mmap_size: number }>`
           PRAGMA mmap_size;
         `;
+        const [journalSizeLimit] = yield* sql<{ readonly journal_size_limit: number }>`
+          PRAGMA journal_size_limit;
+        `;
         expect(cacheSize?.cache_size).toBe(
           resolveSqliteMemoryBudget(os.totalmem()).cacheSizePragma,
         );
         expect(mmapSize?.mmap_size).toBe(resolveSqliteMemoryBudget(os.totalmem()).mmapSizeBytes);
+        expect(journalSizeLimit?.journal_size_limit).toBe(
+          resolveSqliteMaintenancePolicy().walWatermarkBytes,
+        );
 
         yield* sql`CREATE TABLE ownership_probe(value TEXT NOT NULL)`;
         yield* sql`INSERT INTO ownership_probe(value) VALUES ('owned-by-qooqi')`;

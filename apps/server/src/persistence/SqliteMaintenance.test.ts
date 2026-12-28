@@ -202,6 +202,7 @@ describe("SqliteMaintenance", () => {
 
           assert.isTrue(result.report.lowDiskPressure);
           assert.isTrue(result.report.checkpointedWal);
+          assert.isTrue(result.report.truncatedWal);
           assert.isAbove(result.report.vacuumedPages, 0);
           assert.isTrue(result.report.compressedBackups);
           assert.equal(backupCompressionCalls, 1);
@@ -213,6 +214,12 @@ describe("SqliteMaintenance", () => {
             result.nextState.lastQuickCheckAtMs,
             DEFAULT_QUICK_CHECK_INTERVAL_MS + 5_000,
           );
+          const walAfterStat = yield* Effect.promise(() =>
+            fs.stat(`${dbPath}-wal`).catch(() => null),
+          );
+          if (walAfterStat !== null) {
+            assert.equal(walAfterStat.size, 0);
+          }
         } finally {
           yield* Effect.promise(() => fs.rm(tempDir, { recursive: true, force: true }));
         }
@@ -242,7 +249,14 @@ describe("SqliteMaintenance", () => {
 
           assert.isTrue(report.ranOptimize);
           assert.isTrue(report.checkpointedWal);
+          assert.isTrue(report.truncatedWal);
           assert.isAtLeast(report.durationMs, 0);
+          const walAfterShutdown = yield* Effect.promise(() =>
+            fs.stat(`${dbPath}-wal`).catch(() => null),
+          );
+          if (walAfterShutdown !== null) {
+            assert.equal(walAfterShutdown.size, 0);
+          }
         } finally {
           yield* Effect.promise(() => fs.rm(tempDir, { recursive: true, force: true }));
         }
