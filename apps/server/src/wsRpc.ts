@@ -1,20 +1,8 @@
-import { MateService, MateServiceError, type MateServiceShape } from "./mates/Services/MateService";
-import {
-  CHAT_RECAPS_UNAVAILABLE_MESSAGE,
-  ChatRecapService,
-  ChatRecapServiceError,
-  type ChatRecapServiceShape,
-} from "./chatRecaps/Services/ChatRecapService";
-import { MATES_UNAVAILABLE_MESSAGE } from "./mates/matesGate";
 import { SwarmRepository } from "./persistence/Services/SwarmRepository";
 import { makeSwarmRpcHandlers } from "./wsSwarmRpc";
 import { convertLocalWebsite } from "./agentGateway/artifactTools";
 import { inlineVisualActivityId, makeVisualInputs } from "./agentGateway/visualInputs";
-import {
-  artifactDeviceForSession,
-  artifactDeviceAllowed,
-  hasArtifactDevice,
-} from "./artifactSessions";
+import { artifactDeviceAllowed, hasArtifactDevice } from "./artifactSessions";
 import { previewWebsite } from "./websitePreview";
 import { artifactAccess, handleArtifactRequest } from "./artifacts";
 import { onProEntitlementChange } from "./proEntitlementRegistry";
@@ -22,14 +10,13 @@ import { designCanvasAccess } from "./designCanvasAccess";
 import { makeCanvasRpcHandlers, projectExistsFrom } from "./wsCanvasRpc";
 import { AgentGateway } from "./agentGateway/Services/AgentGateway";
 import {
-  desktopUpdateAuthorityForSession,
   hasDesktopUpdateThreadWork,
   hasDesktopUpdateProviderWork,
   makeDesktopUpdateRpcHandlers,
 } from "./desktopUpdateRpc";
 import { QueuedTurnPromotionRepository } from "./persistence/Services/QueuedTurnPromotions";
 import { AutomationRepository } from "./persistence/Services/AutomationRepository";
-import { ALTO_ACCESS_ERROR_CODES, type ArtifactResult, RemoteAgentResult } from "@qooqi/contracts";
+import { type ArtifactResult, RemoteAgentResult } from "@qooqi/contracts";
 import { parseComputerInvocation } from "@qooqi/shared/computerInvocation";
 import { createCompactThreadStreamEncoder } from "@qooqi/shared/wsCompactWire";
 import { superviseHostConnections } from "./hostConnections/supervisor";
@@ -45,17 +32,7 @@ import { EditorDebugService } from "./editor/debugService";
 import type { EditorLanguageService } from "./editor/languageService";
 import { requireNativeEditor } from "./editor/nativeEditorGate";
 import { readEventLoopStatus } from "./eventLoopMonitor";
-import { makeGitActionRunner } from "./git/gitActionRunner";
-import {
-  createDetachedWorktreeForSetup,
-  makeDetachedWorktreeSetupStream,
-} from "./git/worktreeSetupStream";
-import {
-  pullRequestFromGitActionResult,
-  refreshReopenedThreadPullRequest,
-} from "./git/gitActionPullRequest";
 import { AgentGatewaySessionRegistry } from "./agentGateway/Services/AgentGatewaySessionRegistry";
-import { execFile } from "node:child_process";
 
 import {
   CommandId,
@@ -67,13 +44,7 @@ import {
   ORCHESTRATION_STREAM_OVERFLOW_CODE,
   REMOTE_THREAD_HANDOFF_COMMAND_PREFIX,
   ThreadId,
-  WS_BOOTSTRAP_METHOD,
-  WS_BOOTSTRAP_PATH,
-  WS_FEATURE_PATH,
-  WS_NEGOTIATE_HTTP_PATH,
   WS_METHODS,
-  WsBootstrapRpcGroup,
-  WsCompatibilityError,
   WsComputerRpcGroup,
   WsDeviceRpcGroup,
   WsMatesRpcGroup,
@@ -82,46 +53,26 @@ import {
   WsProjectAgentRpcGroup,
   WsSwarmRpcGroup,
   WsRpcError,
-  PullRequestsUnavailableError,
   type DeviceEvent,
   type ComputerEvent,
-  type GitRemoveWorktreeInput,
-  type GitRunStackedActionResult,
   type GitHubProjectProvisionProgressEvent,
-  type ModelSelection,
   type OrchestrationCommand,
   type OrchestrationEvent,
   type ProjectDevServerEvent,
   type ProviderPrewarmDraft,
-  type ProviderStartOptions,
   type OrchestrationShellWireStreamItem,
-  type ProjectId,
   type OrchestrationThreadDetailSnapshot,
-  type OrchestrationThreadPullRequest,
   type OrchestrationThreadStreamItem,
   type OrchestrationThreadWireStreamItem,
   type ServerConfigStreamEvent,
   type ServerDiagnosticsResult,
   type ServerLifecycleStreamEvent,
-  type ServerSettings,
 } from "@qooqi/contracts";
 import { clamp } from "effect/Number";
-import {
-  Cause,
-  Effect,
-  FileSystem,
-  Layer,
-  Option,
-  Path,
-  Queue,
-  Schedule,
-  Schema,
-  Scope,
-  Stream,
-} from "effect";
+import { Effect, FileSystem, Layer, Option, Path, Queue, Schedule, Schema, Stream } from "effect";
 import * as Arr from "effect/Array";
-import { Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/unstable/http";
-import { RpcSerialization, RpcServer } from "effect/unstable/rpc";
+import { Headers } from "effect/unstable/http";
+import { RpcSerialization } from "effect/unstable/rpc";
 
 import { createAccountSession } from "./accountSession";
 import { AutomationService } from "./automation/Services/AutomationService";
@@ -130,67 +81,22 @@ import { isServerBetaFeatureEnabled } from "./betaFeatureGate";
 import { readInlineVisual } from "./inlineVisualStore";
 import { INLINE_VISUALS_BETA_FEATURE } from "@qooqi/shared/betaFeatures";
 import { ProjectAgentService } from "./projectAgent/Services/ProjectAgentService";
-import { isGroupCoordinatorHostProject } from "./projectAgent/groupCoordinatorHost";
 import {
   GROUPS_BETA_ONLY_MESSAGE,
   isGroupProjectCommand,
   isServerGroupsEnabled,
 } from "./projectAgent/groupsBetaGate";
-import {
-  assertLibraryRootLocation,
-  createLibraryDirectory,
-  deleteLibraryEntry,
-  ensureLibraryRepo,
-  listLibraryEntries,
-  searchLibraryEntries,
-  normalizeLibraryRelativePath,
-  renameLibraryEntry,
-  resolveLibraryRoot,
-} from "./projectAgent/libraryStore";
-import {
-  commitLibraryChange,
-  libraryHistory,
-  pushLibraryIfConfigured,
-  readLibraryPushStatus,
-  restoreLibraryEntry,
-  withLibraryQueue,
-  withLibraryRootLock,
-} from "./projectAgent/libraryGit";
-import { ProjectAgentRepository } from "./persistence/Services/ProjectAgentRepository";
-import { authErrorResponse, makeEffectAuthRequest } from "./auth/effectHttp";
-import {
-  decideWithBillingPolicy,
-  isTrustedLocalServerToken,
-  runWithRemoteAdmission,
-} from "./auth/remoteAccess";
-import {
-  ServerAuth,
-  AuthError,
-  type AuthRequest,
-  type AuthenticatedSession,
-  type ServerAuthShape,
-} from "./auth/Services/ServerAuth";
-import {
-  SessionCapacityError,
-  SessionCredentialError,
-  SessionCredentialService,
-} from "./auth/Services/SessionCredentialService";
 import { CheckpointDiffQuery } from "./checkpointing/Services/CheckpointDiffQuery";
 import { resolveThreadWorkspaceCwd } from "./checkpointing/Utils";
-import { ServerConfig, type ServerConfigShape } from "./config";
+import { ServerConfig } from "./config";
 import { realpathNearestExisting } from "./realpathNearestExisting";
 import { isGroupContainerKind } from "@qooqi/shared/projectContainers";
 import { workspaceRootsEqual } from "@qooqi/shared/threadWorkspace";
 import { resolveThreadWorkspaceState } from "@qooqi/shared/threadEnvironment";
 import { WORKSPACE_FILE_WRITE_CONFLICT_CODE } from "@qooqi/shared/workspaceFileWrite";
+import { WORKSPACE_PATH_IS_DIRECTORY_CODE } from "@qooqi/shared/workspacePathErrors";
 import {
-  LOCAL_PREVIEW_PATH_IS_DIRECTORY_CODE,
-  WORKSPACE_PATH_IS_DIRECTORY_CODE,
-} from "@qooqi/shared/workspacePathErrors";
-import {
-  mergeProviderStartOptions,
   providerStartOptionsFromInstance,
-  resolveModelSelectionInstanceId,
   resolveProviderInstance,
 } from "@qooqi/shared/providerInstances";
 import {
@@ -206,49 +112,20 @@ import { ensureGroupWorkspaceInstructionsFiles } from "./groupWorkspaceScaffold"
 import { DevServerManager, findProjectDevServerForLocalServer } from "./devServerManager";
 import { DeviceService } from "./device/Services/DeviceService";
 import { makeWsDeviceHandlers } from "./device/wsDeviceHandlers";
-import { makeDeviceFrameRouteLayer } from "./device/deviceFrameRoute";
 import { ComputerService } from "./computer/Services/ComputerService";
 import { makeWsComputerHandlers } from "./computer/wsComputerHandlers";
-import { makeComputerFrameRouteLayer } from "./computer/computerFrameRoute";
 import { ComputerEventInterests } from "./computer/computerEventInterests";
 import { GitCore } from "./git/Services/GitCore";
 import { GitHubCli } from "./git/Services/GitHubCli";
-import { GitManager } from "./git/Services/GitManager";
-import { GitHubCliError } from "./git/Errors";
-import { GitStatusBroadcaster } from "./git/Services/GitStatusBroadcaster";
 import { TextGeneration } from "./git/Services/TextGeneration";
-import {
-  beginGitHandoff,
-  completeGitHandoff,
-  discardPendingGitHandoff,
-  gitHandoffMetadataCommand,
-  recordGitHandoffResult,
-} from "./gitHandoffOperations";
 import { DEFAULT_RESOLVED_KEYBINDINGS, Keybindings } from "./keybindings";
-import { createLocalPreviewGrant, LocalPreviewPathIsDirectoryError } from "./localImageFiles";
+import { createLocalPreviewGrant } from "./localImageFiles";
 import { findLocalServerForStop, listLocalServers, stopLocalServer } from "./localServerMonitor";
-import {
-  archivedWorktreeHasNoOtherOwners,
-  discardEmptyManagedWorktreeParent,
-  discardManagedWorktreeResidue,
-  isManagedWorktreePathCanonical,
-  listManagedWorktrees,
-  managedWorktreeSnapshotsDir,
-  pruneProjectedArchivedManagedWorktrees,
-} from "./managedWorktrees";
+import { listManagedWorktrees, pruneProjectedArchivedManagedWorktrees } from "./managedWorktrees";
 import { makeStorageUsage } from "./storageUsage";
-import {
-  attachmentPrincipalForSession,
-  CurrentManagedAttachmentPrincipal,
-  LOCAL_LOOPBACK_ATTACHMENT_PRINCIPAL,
-} from "./managedAttachmentPrincipal";
+import { CurrentManagedAttachmentPrincipal } from "./managedAttachmentPrincipal";
 import { Open } from "./open";
 import { makeEditorDiscovery } from "./editorDiscovery";
-import {
-  OrchestrationCommandInvariantError,
-  OrchestrationCommandPreviouslyRejectedError,
-  ProviderDeliveryRecoveryError,
-} from "./orchestration/Errors";
 import {
   makeDispatchCommandNormalizer,
   withoutRemoteResumeComputerGrant,
@@ -263,7 +140,6 @@ import { makeProjectImportRepository } from "./persistence/projectImportReposito
 import { OrchestrationEngineService } from "./orchestration/Services/OrchestrationEngine";
 import { ProviderCommandReactor } from "./orchestration/Services/ProviderCommandReactor";
 import { SidechatExpiryReactor } from "./orchestration/Services/SidechatExpiryReactor";
-import { ProjectionStateIncompleteError } from "./persistence/Errors";
 import { makeShellStreamProjector } from "./wsShellStream";
 import { ProjectionSnapshotQuery } from "./orchestration/Services/ProjectionSnapshotQuery";
 import {
@@ -285,7 +161,6 @@ import { RecapStatsQuery } from "./recapStats";
 import { UsageAnalyticsQuery } from "./usageAnalyticsStats";
 import { CanvasMediaQuery } from "./canvasMediaQuery";
 import { ThreadSearchQuery } from "./threadSearch";
-import { redactSensitiveProcessArgs } from "./processArgumentRedaction";
 import { SecretRequestError, secretRequestGate } from "./secrets/SecretRequestGate.ts";
 import { ServerEnvironment } from "./environment/Services/ServerEnvironment";
 import { ExternalMcpService } from "./externalMcp/Services/ExternalMcpService";
@@ -306,10 +181,7 @@ import { isLoopbackHost } from "./startupAccess";
 import { TerminalManager } from "./terminal/Services/Manager";
 import { TerminalThreadTitleTracker } from "./terminal/terminalThreadTitleTracker";
 import { resolveOutOfRootFileReference } from "./workspace/outOfRootFileReference";
-import {
-  isLinkedWorktreeOf,
-  listLocalPreviewWorktreeRoots,
-} from "./workspace/localPreviewWorktrees";
+import { listLocalPreviewWorktreeRoots } from "./workspace/localPreviewWorktrees";
 import { makeWorktreeSetupRuns } from "./worktreeSetup";
 import { watchWorkspaceFile } from "./workspaceFileChanges";
 import { WorkspaceEntries } from "./workspace/Services/WorkspaceEntries";
@@ -328,11 +200,7 @@ import { ThreadDiagnosticsQuery } from "./diagnostics/Services/ThreadDiagnostics
 import { makeOwnerThreadDiagnosticReader } from "./diagnostics/ownerThreadDiagnostics";
 import { OrchestrationEventStore } from "./persistence/Services/OrchestrationEventStore";
 import { ProviderRuntimeEventRepository } from "./persistence/Services/ProviderRuntimeEvents";
-import {
-  requireUsageAnalyticsAccess,
-  requireWsOwnerSession,
-  withHubPausePermission,
-} from "./wsOwnerAuthorization";
+import { requireUsageAnalyticsAccess, requireWsOwnerSession } from "./wsOwnerAuthorization";
 import {
   WsRequestAdmissionMiddleware,
   wsRequestAdmissionMiddlewareLayer,
@@ -343,7 +211,6 @@ import {
   WS_CONNECTION_SESSION_HEADER,
   WsConnectionSessions,
   WsConnectionSessionsLive,
-  type WsConnectionSession,
 } from "./wsConnectionSessions";
 import { makeAccountRpcHandlers } from "./wsAccountRpc";
 import {
@@ -358,58 +225,54 @@ import { makeMcpCatalogRpcHandlers, WsMcpCatalogRpcGroup } from "./wsMcpCatalogR
 import { makeMcpConnectorRpcHandlers } from "./wsMcpConnectorRpc";
 import { makeHostsRpcHandlers } from "./wsHostsRpc";
 import { makeVoiceAndVaultsRpcHandlers, WsVoiceAndVaultsRpcGroup } from "./wsVoiceAndVaultsRpc";
-import {
-  RemoteSessionRegistryService,
-  type RemoteSessionRegistry,
-} from "./remoteSessions/sessionRegistry";
+import { RemoteSessionRegistryService } from "./remoteSessions/sessionRegistry";
 import { HostConnectionRegistryService } from "./hostConnections/registry";
 import { makeHostConnectionsPort } from "./hostConnections/port";
 import { makeSshHostRuntime } from "./hostConnections/sshHostRuntime";
 import { version as serverVersion } from "../package.json" with { type: "json" };
-import { requireOwnerRole, isOwnerRole, projectProviderStatusesForWsSession } from "./wsOwnerOnly";
-import {
-  negotiateWsCompatibility,
-  parseWsNegotiateSearchParams,
-  validateWsFeatureCompatibility,
-} from "./wsCompatibility";
-import {
-  isTrustedAppOrigin,
-  normalizeCorsOrigin,
-  requiresWebSocketAuthentication,
-  shouldRejectUntrustedRequestOrigin,
-} from "./trustedOrigins";
+import { requireOwnerRole, projectProviderStatusesForWsSession } from "./wsOwnerOnly";
 import { bufferLiveUiStream, type LiveUiStreamDropReport } from "./wsStreamBackpressure";
 import { toWindowedHttpEffectWebsocket } from "./wsStreamWindow";
 import { snapshotEventStream } from "./wsSnapshotEventStream";
 import { terminalEventStream } from "./wsTerminalEventStream";
-import {
-  makeCursorSafeSnapshotLiveStream,
-  makeResnapshotEscalationTracker,
-} from "./wsSnapshotLiveStream";
-import { PullRequestService } from "./pullRequests/Services/PullRequestService";
-import { PullRequestAutoFixService } from "./pullRequestAutoFix/Services/PullRequestAutoFixService";
+import { makeCursorSafeSnapshotLiveStream } from "./wsSnapshotLiveStream";
 import { ComposerPredictionService } from "./composerPrediction/Services/ComposerPredictionService";
-import {
-  GitHubInboxRateLimitedError,
-  GitHubInboxService,
-} from "./githubInbox/Services/GitHubInboxService";
-import { resolveGitHubRepository } from "./pullRequests/repositoryResolution";
 import {
   GitHubProjectProvisioningError,
   makeGitHubProjectProvisioner,
 } from "./project/githubProjectProvisioning";
 
-export function canManageExternalMcp(role: "owner" | "client"): boolean {
-  return isOwnerRole(role);
-}
+import {
+  MAX_DIAGNOSTIC_CHILD_PROCESSES,
+  THREAD_DETAIL_SNAPSHOT_BOOTSTRAP_TIMEOUT_MS,
+  THREAD_DETAIL_SNAPSHOT_BOOTSTRAP_INITIAL_POLL_MS,
+  THREAD_DETAIL_SNAPSHOT_BOOTSTRAP_MAX_POLL_MS,
+  CHAT_WORKSPACE_SUBDIRECTORIES,
+  readDescendantProcesses,
+  toWsRpcError,
+  toLocalPreviewGrantError,
+  resnapshotEscalationTracker,
+  resolveTextGenerationRouting,
+  failLiveUiStreamForSnapshotResync,
+  SHELL_RESUME_MAX_GAP,
+} from "./wsRpcHelpers.ts";
+import { makeWsGitRpcHandlers } from "./wsRpcGitHandlers.ts";
+import { makeWsProjectMatesRpcHandlers } from "./wsRpcProjectMatesHandlers.ts";
+import {
+  makeWebsocketRpcRouteLayer,
+  makeWebsocketNegotiationRouteLayer,
+  deviceFrameRouteLayer,
+  computerFrameRouteLayer,
+} from "./wsRpcRoutes.ts";
 
-const MAX_DIAGNOSTIC_CHILD_PROCESSES = 80;
-const MAX_DIAGNOSTIC_ARGS_CHARS = 500;
-
-// Bounded wait for the projector to commit a fresh thread's detail model before failing with THREAD_SNAPSHOT_NOT_FOUND.
-const THREAD_DETAIL_SNAPSHOT_BOOTSTRAP_TIMEOUT_MS = 5_000;
-const THREAD_DETAIL_SNAPSHOT_BOOTSTRAP_INITIAL_POLL_MS = 100;
-const THREAD_DETAIL_SNAPSHOT_BOOTSTRAP_MAX_POLL_MS = 1_000;
+export { canManageExternalMcp, toWsRpcError } from "./wsRpcHelpers.ts";
+export {
+  authenticateRpcWebSocketUpgrade,
+  authorizeDeviceFrameWebSocketUpgrade,
+  authorizeComputerFrameWebSocketUpgrade,
+  makeWebsocketRpcRouteLayer,
+  makeWebsocketNegotiationRouteLayer,
+} from "./wsRpcRoutes.ts";
 
 // Partition handler layers so TypeScript does not hit TS2589 on a single oversized `toLayer` call.
 const AdmittedCoreWsFeatureRpcGroup = WsFeatureRpcGroup.merge(WsDeviceRpcGroup)
@@ -435,218 +298,6 @@ export const ADMITTED_WS_FEATURE_RPC_METHODS: ReadonlySet<string> = new Set([
   ...AdmittedWsFeatureRpcGroup.requests.keys(),
   ...AdmittedWsSwarmRpcGroup.requests.keys(),
 ]);
-const CHAT_WORKSPACE_SUBDIRECTORIES = ["work", "outputs"] as const;
-
-interface ProcessTableRow {
-  readonly pid: number;
-  readonly ppid: number;
-  readonly rssBytes: number;
-  readonly virtualSizeBytes: number;
-  readonly command: string;
-  readonly args: string;
-}
-
-function redactAndTruncateProcessArgs(args: string): string {
-  const redacted = redactSensitiveProcessArgs(args, {
-    truncateSensitiveEnvironmentRemainder: true,
-  });
-  return redacted.length > MAX_DIAGNOSTIC_ARGS_CHARS
-    ? `${redacted.slice(0, Math.max(0, MAX_DIAGNOSTIC_ARGS_CHARS - 15))}... [truncated]`
-    : redacted;
-}
-
-function parseProcessTable(output: string): ProcessTableRow[] {
-  const rows: ProcessTableRow[] = [];
-  for (const line of output.split(/\r?\n/)) {
-    const match = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)(?:\s+(.*))?$/);
-    if (!match) {
-      continue;
-    }
-    rows.push({
-      pid: Number(match[1]),
-      ppid: Number(match[2]),
-      rssBytes: Number(match[3]) * 1024,
-      virtualSizeBytes: Number(match[4]) * 1024,
-      command: match[5] ?? "",
-      args: redactAndTruncateProcessArgs(match[6] ?? ""),
-    });
-  }
-  return rows;
-}
-
-function collectDescendantProcesses(
-  rows: readonly ProcessTableRow[],
-  rootPid: number,
-): ProcessTableRow[] {
-  const childrenByParent = new Map<number, ProcessTableRow[]>();
-  for (const row of rows) {
-    const children = childrenByParent.get(row.ppid) ?? [];
-    children.push(row);
-    childrenByParent.set(row.ppid, children);
-  }
-
-  const descendants: ProcessTableRow[] = [];
-  const stack = [...(childrenByParent.get(rootPid) ?? [])];
-  while (stack.length > 0) {
-    const row = stack.pop()!;
-    descendants.push(row);
-    stack.push(...(childrenByParent.get(row.pid) ?? []));
-  }
-  return descendants.toSorted((left, right) => right.rssBytes - left.rssBytes);
-}
-
-function readDescendantProcesses(rootPid: number): Promise<ProcessTableRow[]> {
-  if (process.platform === "win32") {
-    return Promise.resolve([]);
-  }
-  return new Promise((resolve) => {
-    execFile(
-      "ps",
-      ["-axo", "pid=,ppid=,rss=,vsz=,comm=,args="],
-      { maxBuffer: 2 * 1024 * 1024 },
-      (_error, stdout) => {
-        resolve(collectDescendantProcesses(parseProcessTable(stdout), rootPid));
-      },
-    );
-  });
-}
-
-export function toWsRpcError(cause: unknown, fallbackMessage: string) {
-  if (Schema.is(WsRpcError)(cause)) {
-    return cause;
-  }
-  if (cause instanceof ProviderDeliveryRecoveryError) {
-    return new WsRpcError({
-      message: cause.message,
-      code:
-        cause.reason === "stop-required"
-          ? "PROVIDER_DELIVERY_STOP_REQUIRED"
-          : "PROVIDER_DELIVERY_STOP_UNCONFIRMED",
-      retryable: false,
-      cause,
-    });
-  }
-  if (
-    cause instanceof OrchestrationCommandInvariantError ||
-    cause instanceof OrchestrationCommandPreviouslyRejectedError
-  ) {
-    return new WsRpcError({
-      message: cause.message,
-      code: "ORCHESTRATION_COMMAND_REJECTED",
-      retryable: false,
-      cause,
-    });
-  }
-  if (cause instanceof MateServiceError && cause.code === "unavailable") {
-    return new WsRpcError({
-      message: cause.message,
-      code: "FEATURE_UNAVAILABLE",
-      retryable: false,
-      cause,
-    });
-  }
-  if (cause instanceof ChatRecapServiceError && cause.code === "unavailable") {
-    return new WsRpcError({
-      message: cause.message,
-      code: "FEATURE_UNAVAILABLE",
-      retryable: false,
-      cause,
-    });
-  }
-  if (cause instanceof MateServiceError || cause instanceof ChatRecapServiceError) {
-    const { code, message } = cause;
-    if (
-      code === "subscription-required" ||
-      code === "sign-in-required" ||
-      code === "billing-pending" ||
-      code === "billing-unavailable"
-    ) {
-      return new WsRpcError({
-        message,
-        code: ALTO_ACCESS_ERROR_CODES[code],
-        retryable: code === "billing-pending" || code === "billing-unavailable",
-        cause,
-      });
-    }
-  }
-  // Missing projector cursors make the fence underivable; a non-retryable code stops clients restarting into the same fault forever.
-  if (Schema.is(ProjectionStateIncompleteError)(cause)) {
-    return new WsRpcError({
-      message: cause.message,
-      code: "ORCHESTRATION_PROJECTION_STATE_INCOMPLETE",
-      retryable: false,
-      cause,
-    });
-  }
-  return new WsRpcError({
-    message: cause instanceof Error && cause.message.length > 0 ? cause.message : fallbackMessage,
-    cause,
-  });
-}
-
-// A bare Effect.tryPromise would replace this message with Effect's generic one; carry the directory signal across the RPC boundary.
-function toLocalPreviewGrantError(cause: unknown) {
-  if (cause instanceof LocalPreviewPathIsDirectoryError) {
-    return new WsRpcError({
-      message: cause.message,
-      code: LOCAL_PREVIEW_PATH_IS_DIRECTORY_CODE,
-      retryable: false,
-    });
-  }
-  return cause instanceof Error ? cause : new Error("Failed to create local file preview grant");
-}
-
-const resnapshotEscalationTracker = makeResnapshotEscalationTracker();
-
-// Inject the global text-generation selection only when the caller supplied neither model field, or it overrides an explicit model.
-function resolveTextGenerationRouting(
-  settings: ServerSettings,
-  input: {
-    readonly textGenerationModel?: string | undefined;
-    readonly textGenerationModelSelection?: ModelSelection | undefined;
-    readonly providerOptions?: ProviderStartOptions | undefined;
-  },
-): {
-  readonly model: string;
-  readonly modelSelection: ModelSelection | undefined;
-  readonly providerOptions: ProviderStartOptions | undefined;
-} {
-  const explicitModel = input.textGenerationModel?.trim();
-  if (!input.textGenerationModelSelection && explicitModel) {
-    return {
-      model: explicitModel,
-      modelSelection: undefined,
-      providerOptions: input.providerOptions,
-    };
-  }
-  const modelSelection =
-    input.textGenerationModelSelection ?? settings.textGenerationModelSelection;
-  const instance = resolveProviderInstance(settings, {
-    provider: modelSelection.provider,
-    instanceId: resolveModelSelectionInstanceId(modelSelection),
-  });
-  return {
-    model: explicitModel || modelSelection.model,
-    modelSelection,
-    providerOptions: mergeProviderStartOptions(
-      input.providerOptions,
-      instance ? providerStartOptionsFromInstance(instance) : undefined,
-    ),
-  };
-}
-
-const failLiveUiStreamForSnapshotResync = (report: LiveUiStreamDropReport) =>
-  Effect.fail(
-    new WsRpcError({
-      message: `${report.message}; restarting stream to refresh snapshot.`,
-    }),
-  );
-
-// The journal read is synchronous, so a batched resume that skips past rows it does not send stays bounded.
-const SHELL_RESUME_MAX_GAP = 4_096;
-
-// Just under the client's 60-second request deadline: deleting a large node_modules outlasts Git's default limit.
-const MANUAL_WORKTREE_REMOVAL_TIMEOUT_MS = 55_000;
 
 const makeWsRpcHandlersLayer = () =>
   AdmittedCoreWsFeatureRpcGroup.toLayer(
@@ -655,23 +306,6 @@ const makeWsRpcHandlersLayer = () =>
       const automationService = yield* AutomationService;
       const todoService = yield* TodoService;
       const projectAgentService = yield* ProjectAgentService;
-      const projectAgentRepository = yield* ProjectAgentRepository;
-      const mateService = Option.getOrUndefined(yield* Effect.serviceOption(MateService));
-      const withMates = <A>(use: (mates: MateServiceShape) => Effect.Effect<A, unknown>) =>
-        mateService
-          ? use(mateService)
-          : Effect.fail(
-              new MateServiceError({ message: MATES_UNAVAILABLE_MESSAGE, code: "unavailable" }),
-            );
-      const chatRecapService = Option.getOrUndefined(yield* Effect.serviceOption(ChatRecapService));
-      const chatRecapsUnavailable = () =>
-        new ChatRecapServiceError({
-          message: CHAT_RECAPS_UNAVAILABLE_MESSAGE,
-          code: "unavailable",
-        });
-      const withChatRecaps = <A>(
-        use: (recaps: ChatRecapServiceShape) => Effect.Effect<A, unknown>,
-      ) => (chatRecapService ? use(chatRecapService) : Effect.fail(chatRecapsUnavailable()));
       const config = yield* ServerConfig;
       let editorLanguagesDisposed = false;
       let editorLanguagesInstance: EditorLanguageService | null = null;
@@ -716,18 +350,13 @@ const makeWsRpcHandlersLayer = () =>
       const mcpConnectors = yield* McpConnectors;
       const git = yield* GitCore;
       const github = yield* GitHubCli;
-      const gitManager = yield* GitManager;
-      const gitStatusBroadcaster = yield* GitStatusBroadcaster;
       const keybindings = yield* Keybindings;
       const open = yield* Open;
       const orchestrationEngine = yield* OrchestrationEngineService;
       const providerCommandReactor = yield* ProviderCommandReactor;
       const sidechatExpiryReactor = yield* SidechatExpiryReactor;
       const path = yield* Path.Path;
-      const pullRequests = yield* PullRequestService;
-      const pullRequestAutoFix = yield* PullRequestAutoFixService;
       const composerPrediction = yield* ComposerPredictionService;
-      const githubInbox = yield* GitHubInboxService;
       const profileStatsQuery = yield* ProfileStatsQuery;
       const recapStatsQuery = yield* RecapStatsQuery;
       const usageAnalyticsQuery = yield* UsageAnalyticsQuery;
@@ -860,27 +489,6 @@ const makeWsRpcHandlersLayer = () =>
       const computerHandlers = makeWsComputerHandlers(
         computerService,
         Option.getOrUndefined(yield* Effect.serviceOption(AgentGatewaySessionRegistry)),
-      );
-      const runGitAction = yield* makeGitActionRunner((input, publish) =>
-        Effect.gen(function* () {
-          const settings = yield* serverSettings.getSettings;
-          const routing = resolveTextGenerationRouting(settings, input);
-          const result = yield* gitManager.runStackedAction(
-            {
-              ...input,
-              ...(routing.modelSelection
-                ? { textGenerationModelSelection: routing.modelSelection }
-                : {}),
-              ...(routing.providerOptions ? { providerOptions: routing.providerOptions } : {}),
-            },
-            { actionId: input.actionId, progressReporter: { publish } },
-          );
-          yield* input.threadId !== undefined
-            ? linkGitActionPullRequestInBackground(input.threadId, input.cwd, result)
-            : refreshGitStatusInBackground(input.cwd);
-        }).pipe(
-          Effect.catchCause((cause) => Effect.fail(toWsRpcError(cause, "Git action failed"))),
-        ),
       );
       const githubProjectProvisioner = yield* makeGitHubProjectProvisioner({
         homeDir: config.homeDir,
@@ -1015,37 +623,6 @@ const makeWsRpcHandlersLayer = () =>
           }
         }).pipe(Effect.scoped);
 
-      const isGlobalGitHubCliError = (error: unknown): error is GitHubCliError =>
-        error instanceof GitHubCliError &&
-        (error.reason === "not-installed" || error.reason === "not-authenticated");
-
-      const toPullRequestsRpcError = (cause: unknown, fallbackMessage: string) => {
-        if (isGlobalGitHubCliError(cause)) {
-          return new PullRequestsUnavailableError({
-            reason: cause.reason === "not-installed" ? "gh-not-installed" : "gh-not-authenticated",
-            message: cause.detail,
-          });
-        }
-        if (cause instanceof GitHubInboxRateLimitedError) {
-          return new PullRequestsUnavailableError({
-            reason: "rate-limited",
-            message: cause.message,
-            retryAt: cause.retryAt,
-          });
-        }
-        if (cause instanceof GitHubCliError && cause.reason === "rate-limited") {
-          return new PullRequestsUnavailableError({
-            reason: "rate-limited",
-            message: cause.detail,
-          });
-        }
-        return toWsRpcError(cause, fallbackMessage);
-      };
-
-      const pullRequestsEffect = <A, E, R>(
-        effect: Effect.Effect<A, E, R>,
-        fallbackMessage: string,
-      ) => effect.pipe(Effect.mapError((cause) => toPullRequestsRpcError(cause, fallbackMessage)));
       const canonicalizeProjectWorkspaceRoot = Effect.fnUntraced(function* (
         workspaceRoot: string,
         options: { readonly createIfMissing?: boolean } = {},
@@ -1320,126 +897,6 @@ const makeWsRpcHandlersLayer = () =>
         });
       });
 
-      const refreshGitStatusAfter = <A, E, R>(cwd: string, effect: Effect.Effect<A, E, R>) =>
-        effect.pipe(
-          Effect.tap(() =>
-            gitStatusBroadcaster.refreshStatus(cwd).pipe(Effect.catchCause(() => Effect.void)),
-          ),
-        );
-
-      const refreshGitStatusInBackground = (cwd: string) =>
-        gitStatusBroadcaster.refreshStatus(cwd).pipe(
-          Effect.catchCause(() => Effect.void),
-          Effect.forkDetach,
-          Effect.asVoid,
-        );
-
-      const linkGitActionPullRequestInBackground = (
-        threadId: ThreadId,
-        cwd: string,
-        result: GitRunStackedActionResult,
-      ) => {
-        const dispatchLink = (
-          pullRequest: OrchestrationThreadPullRequest,
-          source: "created" | "user",
-        ) =>
-          orchestrationEngine.dispatch({
-            type: "thread.pull-request.link",
-            commandId: CommandId.makeUnsafe(`server:git-action-pr:${crypto.randomUUID()}`),
-            threadId,
-            pullRequest,
-            source,
-          });
-        return Effect.gen(function* () {
-          const created = pullRequestFromGitActionResult(result);
-          if (created) yield* dispatchLink(created, "created");
-          const status = yield* gitStatusBroadcaster.refreshStatus(cwd);
-          if (!created && result.push.status === "pushed" && status.pr?.state === "open") {
-            yield* dispatchLink(status.pr, "user");
-          }
-        }).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("git action pull request link failed", {
-              threadId,
-              cause: Cause.pretty(cause),
-            }),
-          ),
-          Effect.forkDetach,
-          Effect.asVoid,
-        );
-      };
-
-      const validateArchiveWorktreeRemoval = (input: GitRemoveWorktreeInput) =>
-        Effect.gen(function* () {
-          if (!input.archiveCleanup) return;
-          const { threadId, archiveSequence } = input.archiveCleanup;
-          const events = yield* Stream.runCollect(
-            orchestrationEngine.readThreadEventsThrough(
-              threadId,
-              Math.max(0, archiveSequence - 1),
-              archiveSequence,
-              ["thread.archived"],
-            ),
-          );
-          const archiveEvent = [...events].find((event) => event.sequence === archiveSequence);
-          const shell = Option.getOrUndefined(
-            yield* projectionReadModelQuery.getThreadShellById(threadId),
-          );
-          if (
-            archiveEvent?.type !== "thread.archived" ||
-            !archiveEvent.payload.archivedAt ||
-            !shell ||
-            shell.archivedAt !== archiveEvent.payload.archivedAt ||
-            (shell.session !== null && shell.session.status !== "stopped")
-          ) {
-            return yield* Effect.fail(
-              new WsRpcError({ message: "Archive cleanup is no longer safe for this task." }),
-            );
-          }
-          if (
-            !(yield* isManagedWorktreePathCanonical({
-              worktreesDir: config.worktreesDir,
-              worktreePath: input.path,
-            }))
-          ) {
-            return yield* Effect.fail(
-              new WsRpcError({ message: "Archive cleanup only removes managed worktrees." }),
-            );
-          }
-          // A detached HEAD may hold commits with no branch reference; auto-cleanup would silently make them unreachable.
-          const branchContext = yield* git.readBranchContext(input.path);
-          if (!branchContext.isRepo || branchContext.branch === null) {
-            return yield* Effect.fail(
-              new WsRpcError({ message: "Archive cleanup kept a worktree without a branch." }),
-            );
-          }
-          const owners = yield* projectionReadModelQuery.listManagedWorktreeThreads();
-          if (
-            !(yield* archivedWorktreeHasNoOtherOwners({
-              worktreePath: input.path,
-              threadId,
-              threads: owners,
-            }))
-          ) {
-            return yield* Effect.fail(
-              new WsRpcError({ message: "Another task still refers to this worktree." }),
-            );
-          }
-          // Archive's terminal reactor is asynchronous; close only sessions opened before this archive event to preserve a newer restored one.
-          yield* terminalManager.closeSessionsOpenedAtOrBefore({
-            threadId,
-            openedAtOrBefore: archiveEvent.payload.archivedAt,
-          });
-          const afterTerminalCleanup = Option.getOrUndefined(
-            yield* projectionReadModelQuery.getThreadShellById(threadId),
-          );
-          if (afterTerminalCleanup?.archivedAt !== archiveEvent.payload.archivedAt) {
-            return yield* Effect.fail(
-              new WsRpcError({ message: "The task was restored during archive cleanup." }),
-            );
-          }
-        });
-
       const pruneManagedWorktrees = pruneProjectedArchivedManagedWorktrees({
         homeDir: config.homeDir,
         worktreesDir: config.worktreesDir,
@@ -1690,75 +1147,6 @@ const makeWsRpcHandlersLayer = () =>
             ),
           );
 
-      const resolveGroupLibrary = (projectId: ProjectId) =>
-        Effect.gen(function* () {
-          if (!isServerGroupsEnabled()) {
-            return yield* new WsRpcError({ message: GROUPS_BETA_ONLY_MESSAGE });
-          }
-          const shell = yield* projectionReadModelQuery
-            .getProjectShellById(projectId)
-            .pipe(Effect.mapError(() => new WsRpcError({ message: "Failed to load project." })));
-          const allowed =
-            Option.isSome(shell) &&
-            isGroupCoordinatorHostProject({
-              kind: shell.value.kind,
-              workspaceRoot: shell.value.workspaceRoot,
-              groupsWorkspaceRoot: config.groupsWorkspaceRoot,
-              studioWorkspaceRoot: config.studioWorkspaceRoot,
-            });
-          if (!allowed) {
-            return yield* new WsRpcError({
-              message: "The hub library is only available on hub containers.",
-            });
-          }
-          const agentConfig = yield* projectAgentRepository
-            .getConfig(projectId)
-            .pipe(
-              Effect.mapError(
-                () => new WsRpcError({ message: "Failed to load project coordinator." }),
-              ),
-            )
-            .pipe(Effect.map(Option.getOrNull));
-          const root = yield* resolveLibraryRoot({
-            stateDir: config.stateDir,
-            projectId,
-            libraryPath: agentConfig?.libraryPath,
-          });
-          yield* assertLibraryRootLocation({
-            root,
-            stateDir: config.stateDir,
-            groupsWorkspaceRoot: config.groupsWorkspaceRoot,
-            studioWorkspaceRoot: config.studioWorkspaceRoot,
-            isCustomPath: agentConfig?.libraryPath !== undefined,
-            projectId,
-          });
-          return {
-            root,
-            agentConfig,
-            libraryIsManaged: agentConfig?.libraryPath === undefined,
-          };
-        });
-
-      // Push is detached from the request so a dead or credential-prompting remote cannot stall writes.
-      const pushGroupLibraryInBackground = (
-        root: string,
-        agentConfig: {
-          libraryRemoteUrl?: string | undefined;
-          libraryPushOnChange?: boolean | undefined;
-        } | null,
-      ) =>
-        Effect.forkDetach(
-          withLibraryQueue(
-            root,
-            pushLibraryIfConfigured({
-              git,
-              root,
-              libraryRemoteUrl: agentConfig?.libraryRemoteUrl,
-              libraryPushOnChange: agentConfig?.libraryPushOnChange,
-            }),
-          ),
-        );
-
       const requireLoopbackOwner = (message: string) =>
         Effect.gen(function* () {
           yield* requireWsOwnerSession;
@@ -1773,6 +1161,15 @@ const makeWsRpcHandlersLayer = () =>
         connectors: mcpConnectors,
         loopbackOnly: isLoopbackHost(config.host) && config.publicUrl === undefined,
         toRpcError: toWsRpcError,
+      });
+
+      const wsGitRpcHandlers = yield* makeWsGitRpcHandlers({
+        worktreeSetupRuns,
+        dispatchOrchestrationCommand,
+        storageUsage,
+      });
+      const wsProjectMatesRpcHandlers = yield* makeWsProjectMatesRpcHandlers({
+        streamAdmission,
       });
 
       return AdmittedCoreWsFeatureRpcGroup.of({
@@ -2686,295 +2083,7 @@ const makeWsRpcHandlersLayer = () =>
         [WS_METHODS.shellOpenInEditor]: (input) =>
           rpcEffect(open.openInEditor(input), "Failed to open editor"),
 
-        [WS_METHODS.gitGithubRepository]: (input) =>
-          rpcEffect(resolveGitHubRepository(git, input.cwd), "Failed to resolve GitHub repository"),
-        [WS_METHODS.gitStatus]: (input) =>
-          rpcEffect(gitStatusBroadcaster.getStatus(input), "Failed to read git status"),
-        [WS_METHODS.gitReadWorkingTreeDiff]: (input) =>
-          rpcEffect(gitManager.readWorkingTreeDiff(input), "Failed to read working tree diff"),
-        [WS_METHODS.gitBlameLine]: (input) =>
-          rpcEffect(gitManager.blameLine(input), "Failed to read git blame"),
-        [WS_METHODS.gitReadFileAtRev]: (input) =>
-          rpcEffect(gitManager.readFileAtRev(input), "Failed to read file at revision"),
-        [WS_METHODS.gitWorkingTreeDiffStats]: (input) =>
-          rpcEffect(
-            gitManager.readWorkingTreeDiffStats(input),
-            "Failed to read working tree diff stats",
-          ),
-        [WS_METHODS.gitSummarizeDiff]: (input) =>
-          rpcEffect(
-            Effect.gen(function* () {
-              const settings = yield* serverSettings.getSettings;
-              const routing = resolveTextGenerationRouting(settings, input);
-              return yield* gitManager.summarizeDiff({
-                ...input,
-                ...(routing.modelSelection
-                  ? { textGenerationModelSelection: routing.modelSelection }
-                  : {}),
-                ...(routing.providerOptions ? { providerOptions: routing.providerOptions } : {}),
-              });
-            }),
-            "Failed to summarize diff",
-          ),
-        [WS_METHODS.gitPull]: (input) =>
-          rpcEffect(
-            refreshGitStatusAfter(
-              input.cwd,
-              git.withMutation(input.cwd, git.pullCurrentBranch(input.cwd)),
-            ),
-            "Failed to pull branch",
-          ),
-        [WS_METHODS.gitRunStackedAction]: runGitAction,
-        [WS_METHODS.gitResolvePullRequest]: (input) =>
-          rpcEffect(
-            gitManager.resolvePullRequest(input, { background: true }),
-            "Failed to resolve pull request",
-          ),
-        [WS_METHODS.gitPullRequestSnapshot]: (input) =>
-          rpcEffect(
-            github.withRead(gitManager.pullRequestSnapshot(input)),
-            "Failed to load pull request checks and comments",
-          ),
-        [WS_METHODS.gitPreparePullRequestThread]: (input) =>
-          rpcEffect(
-            refreshGitStatusAfter(input.cwd, gitManager.preparePullRequestThread(input)),
-            "Failed to prepare pull request thread",
-          ),
-        [WS_METHODS.githubInboxList]: (input) =>
-          pullRequestsEffect(
-            githubInbox.list(input),
-            "Failed to load GitHub pull requests and issues",
-          ),
-        [WS_METHODS.githubInboxIssueDetail]: (input) =>
-          pullRequestsEffect(githubInbox.issueDetail(input), "Failed to load issue"),
-        [WS_METHODS.githubInboxIssueComment]: (input) =>
-          pullRequestsEffect(githubInbox.issueComment(input), "Could not post the comment"),
-        [WS_METHODS.pullRequestsDetail]: (input) =>
-          pullRequestsEffect(pullRequests.detail(input), "Failed to load pull request"),
-        [WS_METHODS.pullRequestsDiff]: (input) =>
-          pullRequestsEffect(pullRequests.diff(input), "Failed to load pull request diff"),
-        [WS_METHODS.pullRequestsAction]: (input) =>
-          pullRequestsEffect(
-            pullRequests.action(input).pipe(
-              Effect.tap((result) => {
-                const threadId = input.threadId;
-                if (input.action !== "reopen" || !threadId) return Effect.void;
-                return Effect.gen(function* () {
-                  const thread = Option.getOrUndefined(
-                    yield* projectionReadModelQuery.getThreadShellById(threadId),
-                  );
-                  if (!thread || thread.projectId !== result.projectId) return;
-                  yield* refreshReopenedThreadPullRequest({
-                    thread,
-                    repository: result.repository,
-                    number: result.number,
-                    dispatch: orchestrationEngine.dispatch,
-                  });
-                }).pipe(
-                  Effect.catchCause((cause) =>
-                    Effect.logWarning("reopened pull request link refresh failed", {
-                      threadId,
-                      cause: Cause.pretty(cause),
-                    }),
-                  ),
-                  Effect.uninterruptible,
-                );
-              }),
-            ),
-            "Pull request action failed",
-          ),
-        [WS_METHODS.pullRequestsComment]: (input) =>
-          pullRequestsEffect(pullRequests.comment(input), "Could not post the comment"),
-        [WS_METHODS.pullRequestsEditTitle]: (input) =>
-          pullRequestsEffect(pullRequests.editTitle(input), "Could not rename the pull request"),
-        [WS_METHODS.pullRequestsSetPinned]: (input) =>
-          rpcEffect(pullRequests.setPinned(input), "Failed to update pull request pin"),
-        [WS_METHODS.pullRequestsGetAutoFix]: (input) =>
-          rpcEffect(pullRequestAutoFix.get(input), "Failed to read Auto-fix CI"),
-        [WS_METHODS.pullRequestsSetAutoFix]: (input) =>
-          rpcEffect(pullRequestAutoFix.set(input), "Failed to update Auto-fix CI"),
-        [WS_METHODS.gitListBranches]: (input) =>
-          rpcEffect(git.listBranches(input), "Failed to list branches"),
-        [WS_METHODS.gitListRecentCommits]: (input) =>
-          rpcEffect(git.listRecentCommits(input), "Failed to list recent commits"),
-        [WS_METHODS.gitCreateWorktree]: (input) =>
-          rpcEffect(
-            git
-              .withMutation(input.cwd, git.createWorktree(input))
-              .pipe(Effect.tap(() => refreshGitStatusInBackground(input.cwd))),
-            "Failed to create worktree",
-          ),
-        [WS_METHODS.gitCreateDetachedWorktree]: (input) =>
-          makeDetachedWorktreeSetupStream({
-            progressId: input.progressId ?? null,
-            create: (onPhase, armRollback) =>
-              createDetachedWorktreeForSetup(git, input, onPhase, armRollback),
-            refreshStatusInBackground: refreshGitStatusInBackground(input.cwd),
-            toError: (cause) => toWsRpcError(cause, "Failed to create detached worktree"),
-          }),
-        [WS_METHODS.gitRemoveWorktree]: (input) =>
-          rpcEffect(
-            refreshGitStatusAfter(
-              input.cwd,
-              git.withMutation(
-                input.cwd,
-                validateArchiveWorktreeRemoval(input).pipe(
-                  Effect.andThen(Effect.promise(() => worktreeSetupRuns.stop(input.path))),
-                  Effect.andThen(
-                    git.removeWorktree(
-                      input.archiveCleanup
-                        ? { ...input, force: false, reclaimTemporaryBranch: false }
-                        : { ...input, timeoutMs: MANUAL_WORKTREE_REMOVAL_TIMEOUT_MS },
-                    ),
-                  ),
-                  Effect.tap(() => Effect.sync(() => storageUsage.forgetWorktree(input.path))),
-                  Effect.tap(() =>
-                    isManagedWorktreePathCanonical({
-                      worktreesDir: config.worktreesDir,
-                      worktreePath: input.path,
-                    }).pipe(
-                      Effect.flatMap((managed) =>
-                        !managed
-                          ? Effect.void
-                          : input.archiveCleanup
-                            ? discardEmptyManagedWorktreeParent({
-                                worktreesDir: config.worktreesDir,
-                                worktreePath: input.path,
-                              })
-                            : discardManagedWorktreeResidue({
-                                worktreesDir: config.worktreesDir,
-                                snapshotsDir: managedWorktreeSnapshotsDir(config.homeDir),
-                                worktreePath: input.path,
-                              }),
-                      ),
-                      Effect.catch(() => Effect.void),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            "Failed to remove worktree",
-          ),
-        [WS_METHODS.gitRunWorktreeSetup]: (input) =>
-          rpcEffect(
-            Effect.gen(function* () {
-              const project = yield* projectionReadModelQuery.getProjectShellById(input.projectId);
-              if (Option.isNone(project)) {
-                return yield* new WsRpcError({ message: "Project was not found." });
-              }
-              const { workspaceRoot, scripts } = project.value;
-              const isLinkedWorktree = yield* isLinkedWorktreeOf(
-                workspaceRoot,
-                input.worktreePath,
-              ).pipe(Effect.provideService(GitCore, git));
-              if (!isLinkedWorktree) {
-                return yield* new WsRpcError({
-                  message: "Setup actions only run in the project's own worktrees.",
-                });
-              }
-              // No abort signal: the run outlives a caller that disconnects. Removing the worktree stops it.
-              return yield* Effect.promise(() =>
-                worktreeSetupRuns.run({
-                  scripts,
-                  projectRoot: workspaceRoot,
-                  worktreePath: input.worktreePath,
-                }),
-              );
-            }),
-            "Failed to run the worktree setup action",
-          ),
-        [WS_METHODS.gitCreateBranch]: (input) =>
-          rpcEffect(
-            refreshGitStatusAfter(input.cwd, git.withMutation(input.cwd, git.createBranch(input))),
-            "Failed to create branch",
-          ),
-        [WS_METHODS.gitCheckout]: (input) =>
-          rpcEffect(
-            refreshGitStatusAfter(
-              input.cwd,
-              git.withMutation(input.cwd, Effect.scoped(git.checkoutBranch(input))),
-            ),
-            "Failed to checkout branch",
-          ),
-        [WS_METHODS.gitStashAndCheckout]: (input) =>
-          rpcEffect(
-            refreshGitStatusAfter(
-              input.cwd,
-              git.withMutation(input.cwd, Effect.scoped(git.stashAndCheckout(input))),
-            ),
-            "Failed to stash and checkout",
-          ),
-        [WS_METHODS.gitStashDrop]: (input) =>
-          rpcEffect(
-            refreshGitStatusAfter(input.cwd, git.withMutation(input.cwd, git.stashDrop(input))),
-            "Failed to drop stash",
-          ),
-        [WS_METHODS.gitStashInfo]: (input) =>
-          rpcEffect(git.stashInfo(input), "Failed to read stash"),
-        [WS_METHODS.gitRemoveIndexLock]: (input) =>
-          rpcEffect(
-            git.withMutation(input.cwd, git.removeIndexLock(input)),
-            "Failed to remove Git index lock",
-          ),
-        [WS_METHODS.gitInit]: (input) =>
-          rpcEffect(
-            refreshGitStatusAfter(input.cwd, git.withMutation(input.cwd, git.initRepo(input))),
-            "Failed to initialize repository",
-          ),
-        [WS_METHODS.gitStageFiles]: (input) =>
-          rpcEffect(
-            refreshGitStatusAfter(
-              input.cwd,
-              git.withMutation(input.cwd, git.stageFiles(input.cwd, input.paths)),
-            ).pipe(Effect.as({ ok: true })),
-            "Failed to stage files",
-          ),
-        [WS_METHODS.gitUnstageFiles]: (input) =>
-          rpcEffect(
-            refreshGitStatusAfter(
-              input.cwd,
-              git.withMutation(input.cwd, git.unstageFiles(input.cwd, input.paths)),
-            ).pipe(Effect.as({ ok: true })),
-            "Failed to unstage files",
-          ),
-        [WS_METHODS.gitHandoffThread]: (input) =>
-          rpcEffect(
-            Effect.gen(function* () {
-              const { commandId, threadId, ...gitInput } = input;
-              const operation = yield* beginGitHandoff(input);
-              if (operation.phase === "pending" || operation.phase === "uncertain") {
-                return yield* new WsRpcError({
-                  message:
-                    operation.phase === "pending"
-                      ? "This Git handoff is already running."
-                      : "This Git handoff was interrupted before its filesystem result became durable; inspect the repository before retrying.",
-                });
-              }
-              if (operation.phase === "completed") return operation.result;
-
-              const result =
-                operation.phase === "git_applied"
-                  ? operation.result
-                  : yield* refreshGitStatusAfter(
-                      input.cwd,
-                      gitManager.handoffThread(gitInput).pipe(
-                        Effect.catch((error) =>
-                          discardPendingGitHandoff(commandId).pipe(
-                            Effect.catch(() => Effect.void),
-                            Effect.andThen(Effect.fail(error)),
-                          ),
-                        ),
-                      ),
-                    ).pipe(Effect.tap((gitResult) => recordGitHandoffResult(commandId, gitResult)));
-              yield* dispatchOrchestrationCommand(
-                gitHandoffMetadataCommand({ commandId, threadId }, result),
-              );
-              yield* completeGitHandoff(commandId);
-              return result;
-            }),
-            "Failed to hand off thread",
-          ),
-
+        ...wsGitRpcHandlers,
         [WS_METHODS.terminalOpen]: (input) =>
           rpcEffect(
             resetTerminalTitleBuffer(input.threadId, input.terminalId ?? DEFAULT_TERMINAL_ID).pipe(
@@ -3535,551 +2644,7 @@ const makeWsRpcHandlersLayer = () =>
             automationService.resolveProposal(input),
             "Failed to resolve automation proposal",
           ),
-        [WS_METHODS.projectAgentGetOverview]: (input) =>
-          rpcEffect(
-            projectAgentService
-              .getOverview(input, { kind: "user" })
-              .pipe(Effect.flatMap(withHubPausePermission)),
-            "Failed to load project overview",
-          ),
-        [WS_METHODS.projectAgentListSummaries]: (input) =>
-          rpcEffect(
-            projectAgentService.listSummaries(input, { kind: "user" }),
-            "Failed to list project agents",
-          ),
-        [WS_METHODS.projectAgentConfigure]: (input) =>
-          (input.libraryPath !== undefined ||
-          input.libraryRemoteUrl !== undefined ||
-          input.libraryPushOnChange !== undefined
-            ? requireWsOwnerSession
-            : Effect.void
-          ).pipe(
-            Effect.andThen(
-              rpcEffect(
-                projectAgentService.configure(input, { kind: "user" }),
-                "Failed to configure project coordinator",
-              ),
-            ),
-          ),
-        [WS_METHODS.projectAgentLinkProject]: (input) =>
-          rpcEffect(
-            projectAgentService.linkProject(input, { kind: "user" }),
-            "Failed to link repository",
-          ),
-        [WS_METHODS.projectAgentUnlinkProject]: (input) =>
-          rpcEffect(
-            projectAgentService.unlinkProject(input, { kind: "user" }),
-            "Failed to unlink repository",
-          ),
-        [WS_METHODS.projectAgentPauseGroup]: (input) =>
-          requireWsOwnerSession.pipe(
-            Effect.andThen(
-              rpcEffect(
-                projectAgentService
-                  .pauseGroup(input, { kind: "user" })
-                  .pipe(Effect.flatMap(withHubPausePermission)),
-                "Failed to pause hub",
-              ),
-            ),
-          ),
-        [WS_METHODS.projectAgentResumeGroup]: (input) =>
-          requireWsOwnerSession.pipe(
-            Effect.andThen(
-              rpcEffect(
-                projectAgentService
-                  .resumeGroup(input, { kind: "user" })
-                  .pipe(Effect.flatMap(withHubPausePermission)),
-                "Failed to resume hub",
-              ),
-            ),
-          ),
-        [WS_METHODS.projectAgentArchiveGroup]: (input) =>
-          requireWsOwnerSession.pipe(
-            Effect.andThen(
-              rpcEffect(
-                projectAgentService.archiveGroup(input, { kind: "user" }),
-                "Failed to archive hub",
-              ),
-            ),
-          ),
-        [WS_METHODS.projectAgentUnarchiveGroup]: (input) =>
-          requireWsOwnerSession.pipe(
-            Effect.andThen(
-              rpcEffect(
-                projectAgentService.unarchiveGroup(input, { kind: "user" }),
-                "Failed to unarchive hub",
-              ),
-            ),
-          ),
-        [WS_METHODS.projectAgentRestartCoordinator]: (input) =>
-          requireWsOwnerSession.pipe(
-            Effect.andThen(
-              rpcEffect(
-                projectAgentService.restartCoordinator(input, { kind: "user" }),
-                "Failed to restart coordinator",
-              ),
-            ),
-          ),
-        [WS_METHODS.projectAgentDeleteGroup]: (input) =>
-          requireWsOwnerSession.pipe(
-            Effect.andThen(
-              rpcEffect(
-                projectAgentService.deleteGroup(input, { kind: "user" }),
-                "Failed to delete hub",
-              ),
-            ),
-          ),
-        [WS_METHODS.projectAgentStartGoal]: (input) =>
-          rpcEffect(
-            projectAgentService.startGoal(input, { kind: "user" }),
-            "Failed to start project goal",
-          ),
-        [WS_METHODS.projectAgentUpdateGoal]: (input) =>
-          rpcEffect(
-            projectAgentService.updateGoal(input, { kind: "user" }),
-            "Failed to update project goal",
-          ),
-        [WS_METHODS.projectAgentPauseGoal]: (input) =>
-          rpcEffect(
-            projectAgentService.pauseGoal(input, { kind: "user" }),
-            "Failed to pause project goal",
-          ),
-        [WS_METHODS.projectAgentResumeGoal]: (input) =>
-          rpcEffect(
-            projectAgentService.resumeGoal(input, { kind: "user" }),
-            "Failed to resume project goal",
-          ),
-        [WS_METHODS.projectAgentStopGoal]: (input) =>
-          rpcEffect(
-            projectAgentService.stopGoal(input, { kind: "user" }),
-            "Failed to stop project goal",
-          ),
-        [WS_METHODS.projectAgentListTasks]: (input) =>
-          rpcEffect(
-            projectAgentService.listTasks(input, { kind: "user" }),
-            "Failed to list project tasks",
-          ),
-        [WS_METHODS.projectAgentCreateTask]: (input) =>
-          rpcEffect(
-            projectAgentService.createTask(input, { kind: "user" }),
-            "Failed to create project task",
-          ),
-        [WS_METHODS.projectAgentUpdateTask]: (input) =>
-          rpcEffect(
-            projectAgentService.updateTask(input, { kind: "user" }),
-            "Failed to update project task",
-          ),
-        [WS_METHODS.projectAgentListEvidence]: (input) =>
-          rpcEffect(
-            projectAgentService.listEvidence(input, { kind: "user" }),
-            "Failed to list task evidence",
-          ),
-        [WS_METHODS.projectAgentListThreadIndex]: (input) =>
-          rpcEffect(
-            projectAgentService.listThreadIndex(input, { kind: "user" }),
-            "Failed to list project threads",
-          ),
-        [WS_METHODS.projectAgentExcludeThread]: (input) =>
-          rpcEffect(
-            projectAgentService.excludeThread(input, { kind: "user" }),
-            "Failed to update thread coverage",
-          ),
-        [WS_METHODS.projectAgentBackfillSummaries]: (input) =>
-          rpcEffect(
-            projectAgentService.backfillSummaries(input, { kind: "user" }),
-            "Failed to backfill project summaries",
-          ),
-        [WS_METHODS.projectAgentListActivity]: (input) =>
-          rpcEffect(
-            projectAgentService.listActivity(input, { kind: "user" }),
-            "Failed to list project activity",
-          ),
-        [WS_METHODS.projectAgentListDocuments]: (input) =>
-          rpcEffect(
-            projectAgentService.listDocuments(input, { kind: "user" }),
-            "Failed to list project documents",
-          ),
-        [WS_METHODS.projectAgentReadDocument]: (input) =>
-          rpcEffect(
-            projectAgentService.readDocument(input, { kind: "user" }),
-            "Failed to read project document",
-          ),
-        [WS_METHODS.projectAgentWriteDocument]: (input) =>
-          rpcEffect(
-            projectAgentService.writeDocument(input, { kind: "user" }),
-            "Failed to write project document",
-          ),
-        [WS_METHODS.projectAgentExportDocuments]: (input) =>
-          rpcEffect(
-            projectAgentService.exportDocuments(input, { kind: "user" }),
-            "Failed to export project documents",
-          ),
-        [WS_METHODS.projectAgentRefreshDigest]: (input) =>
-          rpcEffect(
-            projectAgentService.refreshDigest(input, { kind: "user" }),
-            "Failed to refresh project digest",
-          ),
-        [WS_METHODS.projectAgentLibraryList]: (input) =>
-          rpcEffect(
-            withLibraryRootLock(
-              input.projectId,
-              Effect.gen(function* () {
-                const { root, libraryIsManaged } = yield* resolveGroupLibrary(input.projectId);
-                const page = yield* withLibraryQueue(
-                  root,
-                  Effect.gen(function* () {
-                    yield* ensureLibraryRepo(git, root, input.projectId, {
-                      isManaged: libraryIsManaged,
-                    });
-                    if (input.query)
-                      return yield* searchLibraryEntries(root, { ...input, query: input.query });
-                    return { entries: yield* listLibraryEntries(root, input.relativePath) };
-                  }),
-                );
-                return { root, ...page };
-              }),
-            ),
-            "Failed to list the hub library",
-          ),
-        [WS_METHODS.projectAgentLibraryMkdir]: (input) =>
-          requireWsOwnerSession.pipe(
-            Effect.andThen(
-              rpcEffect(
-                withLibraryRootLock(
-                  input.projectId,
-                  Effect.gen(function* () {
-                    const { root, agentConfig, libraryIsManaged } = yield* resolveGroupLibrary(
-                      input.projectId,
-                    );
-                    return yield* withLibraryQueue(
-                      root,
-                      Effect.gen(function* () {
-                        yield* ensureLibraryRepo(git, root, input.projectId, {
-                          isManaged: libraryIsManaged,
-                        });
-                        yield* createLibraryDirectory(root, input.relativePath);
-                        const { commitSha } = yield* commitLibraryChange(
-                          git,
-                          root,
-                          `Create ${input.relativePath}`,
-                        );
-                        yield* pushGroupLibraryInBackground(root, agentConfig);
-                        return { commitSha };
-                      }),
-                    );
-                  }),
-                ),
-                "Failed to create the library folder",
-              ),
-            ),
-          ),
-        [WS_METHODS.projectAgentLibraryRename]: (input) =>
-          requireWsOwnerSession.pipe(
-            Effect.andThen(
-              rpcEffect(
-                withLibraryRootLock(
-                  input.projectId,
-                  Effect.gen(function* () {
-                    const { root, agentConfig, libraryIsManaged } = yield* resolveGroupLibrary(
-                      input.projectId,
-                    );
-                    return yield* withLibraryQueue(
-                      root,
-                      Effect.gen(function* () {
-                        yield* ensureLibraryRepo(git, root, input.projectId, {
-                          isManaged: libraryIsManaged,
-                        });
-                        yield* renameLibraryEntry(root, input.from, input.to);
-                        const { commitSha } = yield* commitLibraryChange(
-                          git,
-                          root,
-                          `Rename ${input.from} to ${input.to}`,
-                        );
-                        yield* pushGroupLibraryInBackground(root, agentConfig);
-                        return { commitSha };
-                      }),
-                    );
-                  }),
-                ),
-                "Failed to rename the library entry",
-              ),
-            ),
-          ),
-        [WS_METHODS.projectAgentLibraryDelete]: (input) =>
-          requireWsOwnerSession.pipe(
-            Effect.andThen(
-              rpcEffect(
-                withLibraryRootLock(
-                  input.projectId,
-                  Effect.gen(function* () {
-                    const { root, agentConfig, libraryIsManaged } = yield* resolveGroupLibrary(
-                      input.projectId,
-                    );
-                    return yield* withLibraryQueue(
-                      root,
-                      Effect.gen(function* () {
-                        yield* ensureLibraryRepo(git, root, input.projectId, {
-                          isManaged: libraryIsManaged,
-                        });
-                        yield* deleteLibraryEntry(root, input.relativePath);
-                        const { commitSha } = yield* commitLibraryChange(
-                          git,
-                          root,
-                          `Delete ${input.relativePath}`,
-                        );
-                        yield* pushGroupLibraryInBackground(root, agentConfig);
-                        return { commitSha };
-                      }),
-                    );
-                  }),
-                ),
-                "Failed to delete the library entry",
-              ),
-            ),
-          ),
-        [WS_METHODS.projectAgentLibraryHistory]: (input) =>
-          rpcEffect(
-            withLibraryRootLock(
-              input.projectId,
-              Effect.gen(function* () {
-                const { root, libraryIsManaged } = yield* resolveGroupLibrary(input.projectId);
-                const commits = yield* withLibraryQueue(
-                  root,
-                  Effect.gen(function* () {
-                    yield* ensureLibraryRepo(git, root, input.projectId, {
-                      isManaged: libraryIsManaged,
-                    });
-                    const relativePath =
-                      input.relativePath === undefined
-                        ? undefined
-                        : yield* normalizeLibraryRelativePath(input.relativePath);
-                    return yield* libraryHistory(git, root, relativePath);
-                  }),
-                );
-                return { root, commits };
-              }),
-            ),
-            "Failed to load library history",
-          ),
-        [WS_METHODS.projectAgentLibraryRestore]: (input) =>
-          requireWsOwnerSession.pipe(
-            Effect.andThen(
-              rpcEffect(
-                withLibraryRootLock(
-                  input.projectId,
-                  Effect.gen(function* () {
-                    const { root, agentConfig, libraryIsManaged } = yield* resolveGroupLibrary(
-                      input.projectId,
-                    );
-                    return yield* withLibraryQueue(
-                      root,
-                      Effect.gen(function* () {
-                        yield* ensureLibraryRepo(git, root, input.projectId, {
-                          isManaged: libraryIsManaged,
-                        });
-                        const relativePath = yield* normalizeLibraryRelativePath(
-                          input.relativePath,
-                        );
-                        const result = yield* restoreLibraryEntry(
-                          git,
-                          root,
-                          relativePath,
-                          input.sha,
-                        );
-                        yield* pushGroupLibraryInBackground(root, agentConfig);
-                        return result;
-                      }),
-                    );
-                  }),
-                ),
-                "Failed to restore the library entry",
-              ),
-            ),
-          ),
-        [WS_METHODS.projectAgentLibraryStatus]: (input) =>
-          rpcEffect(
-            withLibraryRootLock(
-              input.projectId,
-              Effect.gen(function* () {
-                const { root, agentConfig } = yield* resolveGroupLibrary(input.projectId);
-                const pushStatus = yield* readLibraryPushStatus(root);
-                return {
-                  root,
-                  remoteConfigured: typeof agentConfig?.libraryRemoteUrl === "string",
-                  lastPushAt: pushStatus.lastPushAt,
-                  lastPushError: pushStatus.lastPushError,
-                };
-              }),
-            ),
-            "Failed to load library status",
-          ),
-        [WS_METHODS.projectAgentResolveWorker]: (input) =>
-          rpcEffect(
-            projectAgentService.resolveWorkerAlert(input, { kind: "user" }),
-            "Failed to resolve worker alert",
-          ),
-        [WS_METHODS.subscribeProjectAgentEvents]: (input, { clientId }) =>
-          streamAdmission.guard(
-            clientId,
-            { key: `projectAgent.events:${input.projectId}` },
-            snapshotEventStream(
-              "projectAgent.events",
-              projectAgentService
-                .streamEvents(input)
-                .pipe(
-                  Stream.mapError((cause) => toWsRpcError(cause, "Project event stream failed")),
-                ),
-            ),
-          ),
-        [WS_METHODS.matesList]: () =>
-          rpcEffect(
-            withMates((mates) => mates.snapshot()),
-            "Failed to load mates",
-          ),
-        [WS_METHODS.matesEnsureMain]: (input) =>
-          rpcEffect(
-            withMates((mates) => mates.ensureMain(input)),
-            "Failed to set up Mates",
-          ),
-        [WS_METHODS.matesCreate]: (input) =>
-          rpcEffect(
-            withMates((mates) => mates.create(input)),
-            "Failed to create the mate",
-          ),
-        [WS_METHODS.matesUpdate]: (input) =>
-          rpcEffect(
-            withMates((mates) => mates.update(input)),
-            "Failed to update the mate",
-          ),
-        [WS_METHODS.matesRemove]: (input) =>
-          requireWsOwnerSession.pipe(
-            Effect.andThen(
-              rpcEffect(
-                withMates((mates) => mates.remove(input)),
-                "Failed to remove the mate",
-              ),
-            ),
-          ),
-        [WS_METHODS.matesUpdateSettings]: (input) =>
-          rpcEffect(
-            withMates((mates) => mates.updateSettings(input)),
-            "Failed to save Mates settings",
-          ),
-        [WS_METHODS.matesCardAction]: (input) =>
-          rpcEffect(
-            withMates((mates) => mates.cardAction(input)),
-            "Failed to answer the card",
-          ),
-        [WS_METHODS.matesSuggest]: (input) =>
-          rpcEffect(
-            withMates((mates) => mates.suggest(input)),
-            "Failed to suggest mates",
-          ),
-        [WS_METHODS.matesCancelDelegation]: (input) =>
-          rpcEffect(
-            withMates((mates) => mates.cancelDelegation(input)),
-            "Failed to stop the delegation",
-          ),
-        [WS_METHODS.matesMergeProof]: (input) =>
-          rpcEffect(
-            withMates((mates) => mates.mergeProof(input)),
-            "Failed to check the merge proof",
-          ),
-        [WS_METHODS.matesMerge]: (input) =>
-          requireWsOwnerSession.pipe(
-            Effect.andThen(
-              rpcEffect(
-                withMates((mates) => mates.merge(input)),
-                "Failed to merge",
-              ),
-            ),
-          ),
-        [WS_METHODS.matesUpdateBranch]: (input) =>
-          rpcEffect(
-            withMates((mates) => mates.updateBranch(input)),
-            "Failed to update the branch",
-          ),
-        [WS_METHODS.matesApplyLocal]: (input) =>
-          rpcEffect(
-            withMates((mates) => mates.applyLocal(input)),
-            "Failed to apply the task locally",
-          ),
-        [WS_METHODS.matesStopAll]: (input) =>
-          rpcEffect(
-            withMates((mates) => mates.stopAll(input)),
-            "Failed to stop the mates",
-          ),
-        [WS_METHODS.matesReact]: (input) =>
-          rpcEffect(
-            withMates((mates) => mates.react(input)),
-            "Failed to save the reaction",
-          ),
-        [WS_METHODS.matesMarkRead]: (input) =>
-          rpcEffect(
-            withMates((mates) => mates.markRead(input)),
-            "Failed to update the read mark",
-          ),
-        [WS_METHODS.matesAddRule]: (input) =>
-          requireWsOwnerSession.pipe(
-            Effect.andThen(
-              rpcEffect(
-                withMates((mates) => mates.addRule(input)),
-                "Failed to add the rule",
-              ),
-            ),
-          ),
-        [WS_METHODS.matesRemoveRule]: (input) =>
-          rpcEffect(
-            withMates((mates) => mates.removeRule(input)),
-            "Failed to remove the rule",
-          ),
-        [WS_METHODS.subscribeMatesEvents]: (_, { clientId }) =>
-          mateService
-            ? streamAdmission.guard(
-                clientId,
-                { key: "mates.events" },
-                snapshotEventStream(
-                  "mates.events",
-                  mateService
-                    .streamEvents()
-                    .pipe(
-                      Stream.mapError((cause) => toWsRpcError(cause, "Mates event stream failed")),
-                    ),
-                ),
-              )
-            : Stream.fail(
-                toWsRpcError(
-                  new MateServiceError({ message: MATES_UNAVAILABLE_MESSAGE, code: "unavailable" }),
-                  MATES_UNAVAILABLE_MESSAGE,
-                ),
-              ),
-        [WS_METHODS.inboxRecapsList]: (input) =>
-          rpcEffect(
-            withChatRecaps((recaps) => recaps.list(input)),
-            "Failed to list the chat recaps",
-          ),
-        [WS_METHODS.inboxRecapsMarkRead]: (input) =>
-          rpcEffect(
-            withChatRecaps((recaps) => recaps.markRead(input)),
-            "Failed to mark the recaps read",
-          ),
-        [WS_METHODS.inboxRecapsMarkAllRead]: () =>
-          rpcEffect(
-            withChatRecaps((recaps) => recaps.markAllRead()),
-            "Failed to mark the recaps read",
-          ),
-        [WS_METHODS.subscribeInboxRecapsEvents]: (_, { clientId }) =>
-          chatRecapService
-            ? streamAdmission.guard(
-                clientId,
-                { key: "inbox.recaps.events" },
-                chatRecapService
-                  .streamEvents()
-                  .pipe(
-                    Stream.mapError((cause) => toWsRpcError(cause, "Chat recap stream failed")),
-                  ),
-              )
-            : Stream.fail(toWsRpcError(chatRecapsUnavailable(), CHAT_RECAPS_UNAVAILABLE_MESSAGE)),
+        ...wsProjectMatesRpcHandlers,
         [WS_METHODS.subscribeAutomationEvents]: (_, { clientId }) =>
           streamAdmission.guard(
             clientId,
@@ -4295,339 +2860,6 @@ const makeRpcWebSocketHttpEffect = Effect.gen(function* () {
       // JSON keeps the wire format symmetric with any web build; a serialization mismatch on this multiplexed socket is a hard failure.
     },
   ).pipe(Effect.provide(handlers));
-});
-
-const makeBootstrapWebSocketHttpEffect = RpcServer.toHttpEffectWebsocket(WsBootstrapRpcGroup, {
-  spanPrefix: "ws.bootstrap",
-  spanAttributes: {
-    "rpc.transport": "websocket",
-    "rpc.system": "effect-rpc",
-  },
-}).pipe(
-  Effect.provide(
-    WsBootstrapRpcGroup.toLayer(
-      Effect.succeed(
-        WsBootstrapRpcGroup.of({
-          [WS_BOOTSTRAP_METHOD]: negotiateWsCompatibility,
-        }),
-      ),
-    ).pipe(Layer.provideMerge(RpcSerialization.layerJson)),
-  ),
-);
-
-function trustedWebSocketRequestUrl(
-  request: HttpServerRequest.HttpServerRequest,
-  config: ServerConfigShape,
-): URL | null {
-  const url = HttpServerRequest.toURL(request);
-  return url &&
-    !shouldRejectUntrustedRequestOrigin({
-      rawOrigin: request.headers.origin,
-      requestOrigin: url.origin,
-      config,
-    })
-    ? url
-    : null;
-}
-
-export function authenticateRpcWebSocketUpgrade(input: {
-  readonly config: Pick<ServerConfigShape, "authToken" | "host" | "publicUrl">;
-  readonly legacyToken: string | null;
-  readonly request: AuthRequest;
-  readonly sessionCookieName: string;
-  readonly serverAuth: Pick<ServerAuthShape, "authenticateWebSocketUpgrade">;
-  readonly remoteSessions: RemoteSessionRegistry;
-}): Effect.Effect<AuthenticatedSession | null, AuthError> {
-  const explicitCredential =
-    input.request.url?.searchParams.has("wsToken") ||
-    input.request.headers.authorization ||
-    Boolean(input.request.cookies[input.sessionCookieName]);
-  const route = (remoteBillingEnforced: boolean): "local" | "authenticate" => {
-    if (remoteBillingEnforced && isTrustedLocalServerToken(input.config, input.legacyToken))
-      return "local";
-    if (explicitCredential) return "authenticate";
-    if (
-      !remoteBillingEnforced &&
-      (!requiresWebSocketAuthentication(input.config) ||
-        (isLoopbackHost(input.config.host) &&
-          !input.config.publicUrl &&
-          input.legacyToken === input.config.authToken))
-    )
-      return "local";
-    return "authenticate";
-  };
-  return decideWithBillingPolicy(input.remoteSessions, route).pipe(
-    Effect.flatMap((decision) =>
-      decision === "local"
-        ? Effect.succeed(null)
-        : input.serverAuth.authenticateWebSocketUpgrade(input.request),
-    ),
-  );
-}
-
-/** The desktop bridge still supplies the legacy loopback-only ?token= credential, so share the RPC socket's compatibility rule. */
-export function authorizeDeviceFrameWebSocketUpgrade(input: {
-  readonly config: Pick<ServerConfigShape, "authToken" | "host" | "publicUrl">;
-  readonly legacyToken: string | null;
-  readonly request: AuthRequest;
-  readonly sessionCookieName: string;
-  readonly serverAuth: Pick<ServerAuthShape, "authenticateWebSocketUpgrade">;
-  readonly remoteSessions: RemoteSessionRegistry;
-}): Effect.Effect<boolean> {
-  return authenticateRpcWebSocketUpgrade(input).pipe(
-    Effect.as(true),
-    Effect.orElseSucceed(() => false),
-  );
-}
-
-export const authorizeComputerFrameWebSocketUpgrade = authorizeDeviceFrameWebSocketUpgrade;
-
-export function makeWebsocketRpcRouteLayer<R>(
-  rpcWebSocketHttpEffectSource: Effect.Effect<
-    Effect.Effect<
-      HttpServerResponse.HttpServerResponse,
-      never,
-      HttpServerRequest.HttpServerRequest | Scope.Scope
-    >,
-    never,
-    R
-  >,
-) {
-  return Layer.effectDiscard(
-    Effect.gen(function* () {
-      const rpcWebSocketHttpEffect = yield* rpcWebSocketHttpEffectSource;
-      const connectionSessions = yield* WsConnectionSessions;
-      const router = yield* HttpRouter.HttpRouter;
-      // RPC handlers run on layer-build fibers, so the session is registered per connection and its key injected as a synthetic header.
-      const runWithConnectionSession = (
-        request: HttpServerRequest.HttpServerRequest,
-        session: WsConnectionSession,
-      ) =>
-        Effect.gen(function* () {
-          const sessionKey = yield* connectionSessions.register(session);
-          return yield* rpcWebSocketHttpEffect.pipe(
-            Effect.provideService(
-              HttpServerRequest.HttpServerRequest,
-              request.modify({
-                headers: Headers.set(request.headers, WS_CONNECTION_SESSION_HEADER, sessionKey),
-              }),
-            ),
-          );
-        });
-      yield* router.add(
-        "GET",
-        WS_FEATURE_PATH,
-        Effect.gen(function* () {
-          const request = yield* HttpServerRequest.HttpServerRequest;
-          const config = yield* ServerConfig;
-          const serverAuth = yield* ServerAuth;
-          const sessions = yield* SessionCredentialService;
-          const remoteSessions = yield* RemoteSessionRegistryService;
-          const url = trustedWebSocketRequestUrl(request, config);
-          if (!url) {
-            return HttpServerResponse.text("Forbidden", { status: 403 });
-          }
-          const compatibilityError = validateWsFeatureCompatibility(url.searchParams);
-          if (compatibilityError) {
-            return HttpServerResponse.jsonUnsafe(compatibilityError, {
-              status: 426,
-              headers: { "Cache-Control": "no-store" },
-            });
-          }
-          const legacyToken = url.searchParams.get("token");
-          const authenticatedSession = yield* authenticateRpcWebSocketUpgrade({
-            config,
-            legacyToken,
-            request: makeEffectAuthRequest(request),
-            sessionCookieName: sessions.cookieName,
-            serverAuth,
-            remoteSessions,
-          });
-
-          if (!authenticatedSession) {
-            return yield* runWithConnectionSession(request, {
-              role: "owner",
-              attachmentPrincipal: LOCAL_LOOPBACK_ATTACHMENT_PRINCIPAL,
-            });
-          }
-
-          const attachmentPrincipal = attachmentPrincipalForSession(authenticatedSession.sessionId);
-          const connection = sessions.runAuthenticatedConnection(
-            authenticatedSession.sessionId,
-            runWithConnectionSession(request, {
-              role: authenticatedSession.role,
-              attachmentPrincipal,
-              artifactDevice: artifactDeviceForSession(authenticatedSession.sessionId),
-              desktopUpdateAuthority: desktopUpdateAuthorityForSession(
-                authenticatedSession.sessionId,
-                authenticatedSession.role,
-              ),
-            }),
-          );
-          if (authenticatedSession.accessOrigin === "local") return yield* connection;
-          if (!remoteSessions.canAdmitRemoteSession())
-            return yield* new AuthError({
-              message: "Remote authorization unavailable.",
-              status: 503,
-            });
-          return yield* attachmentPrincipal.ownerId.startsWith("remote-device:")
-            ? connection
-            : runWithRemoteAdmission(remoteSessions, authenticatedSession, connection);
-        }).pipe(
-          Effect.catchTags({
-            AuthError: (error) => Effect.succeed(authErrorResponse(error)),
-            SessionCapacityError: (error) =>
-              Effect.succeed(
-                HttpServerResponse.text(error.message, {
-                  status: 429,
-                  headers: {
-                    "Cache-Control": "no-store",
-                    "Retry-After": String(error.retryAfterSeconds),
-                  },
-                }),
-              ),
-            SessionCredentialError: (error) =>
-              Effect.succeed(HttpServerResponse.text(error.message, { status: 401 })),
-          }),
-        ),
-      );
-    }),
-  );
-}
-
-function makeWsNegotiateHttpRouteLayer() {
-  return Layer.effectDiscard(
-    Effect.gen(function* () {
-      const router = yield* HttpRouter.HttpRouter;
-      yield* router.add(
-        "GET",
-        WS_NEGOTIATE_HTTP_PATH,
-        Effect.gen(function* () {
-          const request = yield* HttpServerRequest.HttpServerRequest;
-          const config = yield* ServerConfig;
-          const url = trustedWebSocketRequestUrl(request, config);
-          if (!url) {
-            return HttpServerResponse.text("Forbidden", {
-              status: 403,
-              headers: { "Cache-Control": "no-store", Vary: "Origin" },
-            });
-          }
-          // The desktop app fetches cross-origin (qooqi://app); reflect only origins the WS upgrade itself would trust.
-          const origin = normalizeCorsOrigin(request.headers.origin);
-          const corsHeaders =
-            origin && isTrustedAppOrigin({ origin, requestOrigin: url.origin, config })
-              ? { "Access-Control-Allow-Origin": origin, Vary: "Origin" }
-              : {};
-          const headers = { "Cache-Control": "no-store", ...corsHeaders };
-          const input = parseWsNegotiateSearchParams(url.searchParams);
-          if (input instanceof WsCompatibilityError) {
-            return HttpServerResponse.jsonUnsafe(input, { status: 426, headers });
-          }
-          return yield* negotiateWsCompatibility(input).pipe(
-            Effect.map((result) => HttpServerResponse.jsonUnsafe(result, { status: 200, headers })),
-            Effect.catch((error) =>
-              Effect.succeed(HttpServerResponse.jsonUnsafe(error, { status: 426, headers })),
-            ),
-          );
-        }),
-      );
-    }),
-  );
-}
-
-function makeWebsocketBootstrapRouteLayer<R>(
-  bootstrapWebSocketHttpEffectSource: Effect.Effect<
-    Effect.Effect<
-      HttpServerResponse.HttpServerResponse,
-      never,
-      HttpServerRequest.HttpServerRequest | Scope.Scope
-    >,
-    never,
-    R
-  >,
-) {
-  return Layer.effectDiscard(
-    Effect.gen(function* () {
-      const bootstrapWebSocketHttpEffect = yield* bootstrapWebSocketHttpEffectSource;
-      const router = yield* HttpRouter.HttpRouter;
-      yield* router.add(
-        "GET",
-        WS_BOOTSTRAP_PATH,
-        Effect.gen(function* () {
-          const request = yield* HttpServerRequest.HttpServerRequest;
-          const config = yield* ServerConfig;
-          const url = trustedWebSocketRequestUrl(request, config);
-          if (!url) {
-            return HttpServerResponse.text("Forbidden", { status: 403 });
-          }
-          return yield* bootstrapWebSocketHttpEffect;
-        }),
-      );
-    }),
-  );
-}
-
-export const makeWebsocketNegotiationRouteLayer = () =>
-  Layer.merge(
-    makeWsNegotiateHttpRouteLayer(),
-    makeWebsocketBootstrapRouteLayer(makeBootstrapWebSocketHttpEffect),
-  );
-
-const authorizeFrameOrigin = (request: HttpServerRequest.HttpServerRequest) =>
-  Effect.gen(function* () {
-    return trustedWebSocketRequestUrl(request, yield* ServerConfig) !== null;
-  });
-
-const runAuthorizedFrameConnection = <E, R>(
-  request: HttpServerRequest.HttpServerRequest,
-  connection: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
-) =>
-  Effect.gen(function* () {
-    const config = yield* ServerConfig;
-    const serverAuth = yield* ServerAuth;
-    const remoteSessions = yield* RemoteSessionRegistryService;
-    const sessions = yield* SessionCredentialService;
-    const url = trustedWebSocketRequestUrl(request, config);
-    if (url === null) return HttpServerResponse.text("Forbidden", { status: 403 });
-    const authenticated = yield* authenticateRpcWebSocketUpgrade({
-      config,
-      legacyToken: url.searchParams.get("token"),
-      request: makeEffectAuthRequest(request),
-      sessionCookieName: sessions.cookieName,
-      serverAuth,
-      remoteSessions,
-    });
-    return yield* authenticated
-      ? runWithRemoteAdmission(
-          remoteSessions,
-          authenticated,
-          sessions.runAuthenticatedConnection(authenticated.sessionId, connection),
-        )
-      : connection;
-  }).pipe(
-    Effect.catch((error) =>
-      error instanceof AuthError
-        ? Effect.succeed(authErrorResponse(error))
-        : error instanceof SessionCapacityError
-          ? Effect.succeed(HttpServerResponse.text(error.message, { status: 429 }))
-          : error instanceof SessionCredentialError
-            ? Effect.succeed(HttpServerResponse.text(error.message, { status: 401 }))
-            : Effect.fail(error),
-    ),
-  );
-
-const deviceFrameRouteLayer = makeDeviceFrameRouteLayer<
-  ServerConfig | ServerAuth | RemoteSessionRegistryService | SessionCredentialService
->({
-  authorizeUpgrade: authorizeFrameOrigin,
-  runAuthorizedConnection: runAuthorizedFrameConnection,
-});
-
-const computerFrameRouteLayer = makeComputerFrameRouteLayer<
-  ServerConfig | ServerAuth | RemoteSessionRegistryService | SessionCredentialService
->({
-  authorizeUpgrade: authorizeFrameOrigin,
-  runAuthorizedConnection: runAuthorizedFrameConnection,
 });
 
 export const websocketRpcRouteLayer = Layer.mergeAll(
