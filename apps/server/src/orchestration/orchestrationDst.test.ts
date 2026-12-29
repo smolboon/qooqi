@@ -18,7 +18,7 @@ import {
 } from "@qooqi/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Option, Stream } from "effect";
+import { Effect, Exit, Layer, Option, Stream } from "effect";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
 
 import { PersistenceSqlError } from "../persistence/Errors.ts";
@@ -29,11 +29,20 @@ import {
   SqlitePersistenceMemory,
 } from "../persistence/Layers/Sqlite.ts";
 import {
+  FAILED_MIGRATION_BUNDLE_RETENTION,
+  MIGRATION_BACKUP_RETENTION,
+  TRACKER_REPAIR_SNAPSHOT_RETENTION,
+  compressSettledMigrationBackups,
+  createMigrationBackup,
+  inspectCompletedMigrationBackupForSchemaTooNew,
+  inspectSqliteMigrationBackup,
   migrationBackupDirectory,
   migrationBackupProvenancePath,
   migrationRecoveryMarkerPath,
+  pruneMigrationBackups,
+  restoreMarkedMigrationBackup,
 } from "../persistence/MigrationBackup.ts";
-import { runMigrations } from "../persistence/Migrations.ts";
+import { LATEST_MIGRATION_ID, runMigrations } from "../persistence/Migrations.ts";
 import * as NodeSqliteClient from "../persistence/NodeSqliteClient.ts";
 import { OrchestrationCommandReceiptRepository } from "../persistence/Services/OrchestrationCommandReceipts.ts";
 import { OrchestrationEventStore } from "../persistence/Services/OrchestrationEventStore.ts";
@@ -341,6 +350,75 @@ function runSeededScenario(options: {
       liveModel,
     };
   });
+}
+
+function dstDeterministicUuidV4(slot: number): string {
+  return `00000000-0000-4000-8000-${Math.trunc(slot).toString(16).padStart(12, "0")}`;
+}
+
+function dstCompactTimestamp(epochMs: number): string {
+  return new Date(epochMs).toISOString().replaceAll(/[-:.]/gu, "");
+}
+
+function corruptSqliteBtreePayload(validBytes: Buffer): Buffer {
+  assert.isAtLeast(validBytes.byteLength, 100);
+  const rawPageSize = validBytes.readUInt16BE(16);
+  const pageSize = rawPageSize === 1 ? 65_536 : rawPageSize;
+  assert.isAbove(pageSize, 0);
+  assert.isAtLeast(validBytes.byteLength, pageSize * 3);
+  assert.equal(validBytes.byteLength % pageSize, 0);
+  const pageCount = validBytes.byteLength / pageSize;
+  const corrupted = Buffer.from(validBytes);
+  let targetPageOffset = (pageCount - 1) * pageSize;
+  for (let pageIndex = pageCount - 1; pageIndex >= 2; pageIndex -= 1) {
+    const offset = pageIndex * pageSize;
+    const pageType = corrupted[offset];
+    const cellCount = corrupted.readUInt16BE(offset + 3);
+    if ((pageType === 0x0a || pageType === 0x0d) && cellCount >= 5) {
+      targetPageOffset = offset;
+      break;
+    }
+  }
+  corrupted.fill(0xff, targetPageOffset + 16, targetPageOffset + 128);
+  return corrupted;
+}
+
+async function verifyBackupSnapshotIntegrity(
+  backupPath: string,
+  scratchDir: string,
+  expectedEventCount: number,
+): Promise<void> {
+  const isGzip = backupPath.endsWith(".gz");
+  const scratchPath = isGzip
+    ? path.join(scratchDir, `.verify-${path.basename(backupPath, ".gz")}`)
+    : backupPath;
+  if (isGzip) {
+    const compressedBytes = await fs.readFile(backupPath);
+    await fs.writeFile(scratchPath, zlib.gunzipSync(compressedBytes), { mode: 0o600 });
+  }
+  try {
+    const inspection = await inspectSqliteMigrationBackup(scratchPath);
+    assert.equal(inspection.lineage, "canonical");
+    assert.equal(inspection.migrationId, LATEST_MIGRATION_ID);
+
+    const db = new DatabaseSync(scratchPath, { readOnly: true });
+    try {
+      const integrity = db.prepare("PRAGMA integrity_check").all() as Array<{
+        readonly integrity_check: string;
+      }>;
+      assert.deepStrictEqual(integrity, [{ integrity_check: "ok" }]);
+      const row = db.prepare("SELECT COUNT(*) AS count FROM orchestration_events").get() as
+        | { readonly count: number }
+        | undefined;
+      assert.equal(row?.count, expectedEventCount);
+    } finally {
+      db.close();
+    }
+  } finally {
+    if (isGzip) {
+      await fs.rm(scratchPath, { force: true });
+    }
+  }
 }
 
 describe("Orchestration Deterministic Simulation Testing (DST)", () => {
@@ -1868,6 +1946,658 @@ describe("Orchestration Deterministic Simulation Testing (DST)", () => {
               replayed = yield* projectEvent(replayed, event);
             }
             assert.deepStrictEqual(replayed, model);
+
+            const integrity = yield* sql<{
+              readonly integrity_check: string;
+            }>`PRAGMA integrity_check`;
+            assert.deepStrictEqual(integrity, [{ integrity_check: "ok" }]);
+            const fkViolations = yield* sql<Record<string, unknown>>`PRAGMA foreign_key_check`;
+            assert.deepStrictEqual(fkViolations, []);
+          }).pipe(Effect.provide(diskLayer));
+        } finally {
+          yield* Effect.promise(() => fs.rm(tempDir, { recursive: true, force: true }));
+        }
+      }),
+  );
+
+  it.effect(
+    "enforces MIGRATION_BACKUP_RETENTION pruning, paired eviction, filename-timestamp ordering, and artifact bounds on real-disk WAL backups",
+    () =>
+      Effect.gen(function* () {
+        const rawTempDir = yield* Effect.promise(() =>
+          fs.mkdtemp(path.join(os.tmpdir(), "qooqi-orch-dst-retention-")),
+        );
+        const tempDir = yield* Effect.promise(() => fs.realpath(rawTempDir));
+        const dbPath = path.join(tempDir, "state.sqlite");
+
+        try {
+          const diskLayer = OrchestrationEventStoreLive.pipe(
+            Layer.provideMerge(
+              Layer.effectDiscard(
+                Effect.gen(function* () {
+                  const sql = yield* SqlClient.SqlClient;
+                  yield* sql`PRAGMA auto_vacuum = INCREMENTAL;`;
+                  yield* sql`PRAGMA journal_mode = WAL;`;
+                  yield* sql`PRAGMA wal_autocheckpoint = 0;`;
+                  yield* sql`PRAGMA busy_timeout = 5000;`;
+                  yield* sql`PRAGMA foreign_keys = ON;`;
+                  yield* runMigrations();
+                }),
+              ).pipe(Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath }))),
+            ),
+          );
+
+          yield* Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const store = yield* OrchestrationEventStore;
+            const rng = createMulberry32(20260710);
+            const seededAt = "2026-07-01T12:00:00.000Z";
+            const baseMs = Date.parse(seededAt);
+            const projectId = ProjectId.makeUnsafe("dst-ret-proj");
+            const threadId = ThreadId.makeUnsafe("dst-ret-thread");
+            let liveModel = createEmptyReadModel(seededAt);
+            let expectedEventCount = 0;
+
+            const apply = (command: OrchestrationCommand) =>
+              Effect.gen(function* () {
+                const decided = yield* decideOrchestrationCommand({
+                  command,
+                  readModel: liveModel,
+                });
+                const emitted = Array.isArray(decided) ? decided : [decided];
+                for (const event of emitted) {
+                  const persisted = yield* store.append(event);
+                  liveModel = yield* projectEvent(liveModel, persisted);
+                  expectedEventCount += 1;
+                }
+              });
+
+            yield* apply({
+              type: "project.create",
+              commandId: CommandId.makeUnsafe("dst-ret-proj-cmd"),
+              projectId,
+              title: "Backup Retention Project",
+              workspaceRoot: "/tmp/dst-retention",
+              defaultModelSelection: null,
+              createdAt: seededAt,
+            });
+            yield* apply({
+              type: "thread.create",
+              commandId: CommandId.makeUnsafe("dst-ret-thread-cmd"),
+              threadId,
+              projectId,
+              title: "Backup Retention Thread",
+              modelSelection: { provider: "codex", model: "gpt-5-codex" },
+              interactionMode: "default",
+              runtimeMode: "full-access",
+              branch: null,
+              worktreePath: null,
+              createdAt: seededAt,
+            });
+            for (let index = 0; index < 10; index += 1) {
+              const eventIso = new Date(baseMs + (index + 1) * 1_000).toISOString();
+              if (nextInt(rng, 0, 3) === 0) {
+                yield* apply({
+                  type: "thread.meta.update",
+                  commandId: CommandId.makeUnsafe(`dst-ret-meta-${index}`),
+                  threadId,
+                  title: `Retention Thread v${index}`,
+                });
+              } else {
+                const tone = pick(rng, ["info", "tool"] as const);
+                yield* apply({
+                  type: "thread.activity.append",
+                  commandId: CommandId.makeUnsafe(`dst-ret-act-${index}`),
+                  threadId,
+                  activity: {
+                    id: EventId.makeUnsafe(`dst-ret-ev-${index}`),
+                    tone,
+                    kind: "tool.completed",
+                    summary: `Retention seed activity ${index}`,
+                    payload: { index, nonce: nextInt(rng, 100, 999) },
+                    turnId: null,
+                    createdAt: eventIso,
+                  },
+                  createdAt: eventIso,
+                });
+              }
+            }
+
+            const sourceVersion = `v${LATEST_MIGRATION_ID - 1}`;
+            const probeBackup = yield* createMigrationBackup(dbPath, {
+              sourceVersion,
+              targetVersion: LATEST_MIGRATION_ID,
+            });
+            const backupDir = migrationBackupDirectory(dbPath);
+            if (process.platform !== "win32") {
+              const dirStat = yield* Effect.promise(() => fs.stat(backupDir));
+              assert.equal(dirStat.mode & 0o777, 0o700);
+            }
+            yield* Effect.promise(() =>
+              verifyBackupSnapshotIntegrity(probeBackup.backupPath, tempDir, expectedEventCount),
+            );
+            yield* Effect.promise(() => fs.unlink(probeBackup.backupPath));
+
+            const seedSnapshotPath = path.join(tempDir, "seed-snapshot.sqlite");
+            yield* sql`VACUUM INTO ${seedSnapshotPath}`;
+            const rawSnapshotBytes = yield* Effect.promise(() => fs.readFile(seedSnapshotPath));
+            yield* Effect.promise(() => fs.unlink(seedSnapshotPath));
+
+            const dbBasename = path.basename(dbPath);
+            const totalSlots = MIGRATION_BACKUP_RETENTION + 3;
+            const slots = Array.from({ length: totalSlots }, (_, slot) => {
+              const timestampMs = baseMs + slot * 3_600_000;
+              const stem = `${dbBasename}.pre-migration-${sourceVersion}-to-v${LATEST_MIGRATION_ID}-${dstCompactTimestamp(timestampMs)}-${dstDeterministicUuidV4(slot + 1)}`;
+              return {
+                slot,
+                timestampMs,
+                stem,
+                compressed: slot % 2 === 0,
+              };
+            });
+
+            yield* Effect.promise(async () => {
+              for (const entry of slots) {
+                if (entry.compressed) {
+                  await fs.writeFile(
+                    path.join(backupDir, `${entry.stem}.sqlite`),
+                    rawSnapshotBytes,
+                    {
+                      mode: 0o600,
+                    },
+                  );
+                }
+              }
+            });
+
+            yield* Effect.promise(() => compressSettledMigrationBackups(dbPath));
+
+            const unreadableName = `${dbBasename}.pre-migration-v150-to-v${LATEST_MIGRATION_ID}-unknown.sqlite`;
+            const partialFileName = `.${dbBasename}.pre-migration-v150-to-v${LATEST_MIGRATION_ID}-${dstCompactTimestamp(baseMs + 90_000)}-${dstDeterministicUuidV4(90)}.sqlite.gz.partial`;
+            const partialDirName = `.${dbBasename}.pre-migration-v150-to-v${LATEST_MIGRATION_ID}-${dstCompactTimestamp(baseMs + 91_000)}-${dstDeterministicUuidV4(91)}.sqlite.partial`;
+
+            const totalFailedBundles = FAILED_MIGRATION_BUNDLE_RETENTION + 2;
+            const failedBundles = Array.from({ length: totalFailedBundles }, (_, index) => {
+              const ts = baseMs + index * 60_000;
+              return `${dbBasename}.failed-migration-${dstCompactTimestamp(ts)}-${dstDeterministicUuidV4(200 + index)}`;
+            });
+            const orphanFailedWal = `${dbBasename}.failed-migration-${dstCompactTimestamp(baseMs + 600_000)}-${dstDeterministicUuidV4(299)}-wal`;
+
+            const totalTrackerSnapshots = TRACKER_REPAIR_SNAPSHOT_RETENTION + 2;
+            const trackerSnapshots = Array.from(
+              { length: totalTrackerSnapshots },
+              (_, index) =>
+                `${dbBasename}.pre-tracker-repair-v0.6.0-${dstCompactTimestamp(baseMs + index * 60_000)}.sqlite`,
+            );
+
+            yield* Effect.promise(async () => {
+              for (const entry of slots) {
+                if (entry.compressed) {
+                  const gzExists = await fs
+                    .stat(path.join(backupDir, `${entry.stem}.sqlite.gz`))
+                    .then(() => true)
+                    .catch(() => false);
+                  assert.isTrue(gzExists);
+                } else {
+                  await fs.writeFile(
+                    path.join(backupDir, `${entry.stem}.sqlite`),
+                    rawSnapshotBytes,
+                    {
+                      mode: 0o600,
+                    },
+                  );
+                }
+              }
+
+              // Plant a paired uncompressed .sqlite alongside the oldest evicted .sqlite.gz
+              // after compression to exercise paired eviction in pruneMigrationBackups.
+              const pairedSlot = slots[0]!;
+              await fs.writeFile(
+                path.join(backupDir, `${pairedSlot.stem}.sqlite`),
+                rawSnapshotBytes,
+                { mode: 0o600 },
+              );
+
+              // Invert filesystem mtimeMs so filename timestamp ordering alone governs retention.
+              for (const entry of slots) {
+                const invertedTime = new Date(Date.UTC(2026, 11, 20 - entry.slot, 0, 0, 0));
+                const rawPath = path.join(backupDir, `${entry.stem}.sqlite`);
+                const gzPath = path.join(backupDir, `${entry.stem}.sqlite.gz`);
+                await fs.utimes(rawPath, invertedTime, invertedTime).catch(() => undefined);
+                await fs.utimes(gzPath, invertedTime, invertedTime).catch(() => undefined);
+              }
+
+              const unreadablePath = path.join(backupDir, unreadableName);
+              await fs.writeFile(unreadablePath, rawSnapshotBytes, { mode: 0o600 });
+              const ancientTime = new Date(Date.UTC(2020, 0, 1, 0, 0, 0));
+              await fs.utimes(unreadablePath, ancientTime, ancientTime);
+
+              await fs.writeFile(path.join(backupDir, partialFileName), Buffer.from("partial"), {
+                mode: 0o600,
+              });
+              const partialDirPath = path.join(backupDir, partialDirName);
+              await fs.mkdir(partialDirPath, { mode: 0o700 });
+              await fs.writeFile(path.join(partialDirPath, "snapshot.sqlite"), rawSnapshotBytes, {
+                mode: 0o600,
+              });
+
+              for (const [index, bundleName] of failedBundles.entries()) {
+                const invertedTime = new Date(Date.UTC(2026, 11, 20 - index, 0, 0, 0));
+                for (const sidecar of ["", "-wal", "-shm"] as const) {
+                  const bundlePath = path.join(tempDir, `${bundleName}${sidecar}`);
+                  await fs.writeFile(bundlePath, Buffer.from(`failed-${index}${sidecar}`), {
+                    mode: 0o600,
+                  });
+                  await fs.utimes(bundlePath, invertedTime, invertedTime);
+                }
+              }
+              await fs.writeFile(path.join(tempDir, orphanFailedWal), Buffer.from("orphan-wal"), {
+                mode: 0o600,
+              });
+
+              for (const [index, snapshotName] of trackerSnapshots.entries()) {
+                const invertedTime = new Date(Date.UTC(2026, 11, 20 - index, 0, 0, 0));
+                const snapshotPath = path.join(backupDir, snapshotName);
+                await fs.writeFile(snapshotPath, rawSnapshotBytes, { mode: 0o600 });
+                await fs.utimes(snapshotPath, invertedTime, invertedTime);
+              }
+            });
+
+            yield* pruneMigrationBackups(dbPath);
+
+            const [backupEntries, tempEntries] = yield* Effect.promise(() =>
+              Promise.all([fs.readdir(backupDir), fs.readdir(tempDir)]),
+            );
+
+            const expectedSurvivingVersioned = slots
+              .slice(totalSlots - MIGRATION_BACKUP_RETENTION)
+              .map((entry) => `${entry.stem}${entry.compressed ? ".sqlite.gz" : ".sqlite"}`);
+            const expectedTrackerSurvivor = trackerSnapshots.slice(
+              totalTrackerSnapshots - TRACKER_REPAIR_SNAPSHOT_RETENTION,
+            );
+
+            assert.deepStrictEqual(
+              backupEntries.toSorted(),
+              [
+                ...expectedSurvivingVersioned,
+                unreadableName,
+                ...expectedTrackerSurvivor,
+              ].toSorted(),
+            );
+            assert.isFalse(backupEntries.some((name) => name.endsWith(".partial")));
+            for (const evicted of slots.slice(0, totalSlots - MIGRATION_BACKUP_RETENTION)) {
+              assert.isFalse(backupEntries.includes(`${evicted.stem}.sqlite`));
+              assert.isFalse(backupEntries.includes(`${evicted.stem}.sqlite.gz`));
+            }
+
+            const failedTempEntries = tempEntries
+              .filter((name) => name.startsWith(`${dbBasename}.failed-migration-`))
+              .toSorted();
+            const expectedFailedEntries = failedBundles
+              .slice(totalFailedBundles - FAILED_MIGRATION_BUNDLE_RETENTION)
+              .flatMap((bundleName) =>
+                (["", "-wal", "-shm"] as const).map((sidecar) => `${bundleName}${sidecar}`),
+              )
+              .toSorted();
+            assert.deepStrictEqual(failedTempEntries, expectedFailedEntries);
+            assert.isFalse(tempEntries.includes(orphanFailedWal));
+
+            for (const survivingName of expectedSurvivingVersioned) {
+              yield* Effect.promise(() =>
+                verifyBackupSnapshotIntegrity(
+                  path.join(backupDir, survivingName),
+                  tempDir,
+                  expectedEventCount,
+                ),
+              );
+            }
+
+            const allEvents = yield* Stream.runCollect(store.readAll()).pipe(
+              Effect.map((chunk) => Array.from(chunk)),
+            );
+            let replayed = createEmptyReadModel(seededAt);
+            for (const event of allEvents) {
+              replayed = yield* projectEvent(replayed, event);
+            }
+            assert.deepStrictEqual(replayed, liveModel);
+
+            const integrity = yield* sql<{
+              readonly integrity_check: string;
+            }>`PRAGMA integrity_check`;
+            assert.deepStrictEqual(integrity, [{ integrity_check: "ok" }]);
+            const fkViolations = yield* sql<Record<string, unknown>>`PRAGMA foreign_key_check`;
+            assert.deepStrictEqual(fkViolations, []);
+          }).pipe(Effect.provide(diskLayer));
+        } finally {
+          yield* Effect.promise(() => fs.rm(tempDir, { recursive: true, force: true }));
+        }
+      }),
+  );
+
+  it.effect(
+    "rejects corrupt raw, b-tree-corrupt, truncated-gzip, and gzip-wrapped corrupt migration backups with zero live WAL/DB/marker mutation",
+    () =>
+      Effect.gen(function* () {
+        const rawTempDir = yield* Effect.promise(() =>
+          fs.mkdtemp(path.join(os.tmpdir(), "qooqi-orch-dst-corrupt-")),
+        );
+        const tempDir = yield* Effect.promise(() => fs.realpath(rawTempDir));
+        const dbPath = path.join(tempDir, "state.sqlite");
+
+        try {
+          const diskLayer = OrchestrationEventStoreLive.pipe(
+            Layer.provideMerge(
+              Layer.effectDiscard(
+                Effect.gen(function* () {
+                  const sql = yield* SqlClient.SqlClient;
+                  yield* sql`PRAGMA auto_vacuum = INCREMENTAL;`;
+                  yield* sql`PRAGMA journal_mode = WAL;`;
+                  yield* sql`PRAGMA wal_autocheckpoint = 0;`;
+                  yield* sql`PRAGMA busy_timeout = 5000;`;
+                  yield* sql`PRAGMA foreign_keys = ON;`;
+                  yield* runMigrations();
+                }),
+              ).pipe(Layer.provideMerge(NodeSqliteClient.layer({ filename: dbPath }))),
+            ),
+          );
+
+          yield* Effect.gen(function* () {
+            const sql = yield* SqlClient.SqlClient;
+            const store = yield* OrchestrationEventStore;
+            const rng = createMulberry32(20260720);
+            const seededAt = "2026-07-07T00:00:00.000Z";
+            const baseMs = Date.parse(seededAt);
+            const projectId = ProjectId.makeUnsafe("dst-corrupt-proj");
+            const threadId = ThreadId.makeUnsafe("dst-corrupt-thread");
+            let liveModel = createEmptyReadModel(seededAt);
+
+            const apply = (command: OrchestrationCommand) =>
+              Effect.gen(function* () {
+                const decided = yield* decideOrchestrationCommand({
+                  command,
+                  readModel: liveModel,
+                });
+                const emitted = Array.isArray(decided) ? decided : [decided];
+                for (const event of emitted) {
+                  const persisted = yield* store.append(event);
+                  liveModel = yield* projectEvent(liveModel, persisted);
+                }
+              });
+
+            yield* apply({
+              type: "project.create",
+              commandId: CommandId.makeUnsafe("dst-corrupt-proj-cmd"),
+              projectId,
+              title: "Corrupt Rejection Project",
+              workspaceRoot: "/tmp/dst-corrupt",
+              defaultModelSelection: null,
+              createdAt: seededAt,
+            });
+            yield* apply({
+              type: "thread.create",
+              commandId: CommandId.makeUnsafe("dst-corrupt-thread-cmd"),
+              threadId,
+              projectId,
+              title: "Corrupt Rejection Thread",
+              modelSelection: { provider: "codex", model: "gpt-5-codex" },
+              interactionMode: "default",
+              runtimeMode: "full-access",
+              branch: null,
+              worktreePath: null,
+              createdAt: seededAt,
+            });
+            for (let index = 0; index < 24; index += 1) {
+              const eventIso = new Date(baseMs + (index + 1) * 1_000).toISOString();
+              const pad = "a".repeat(32);
+              yield* apply({
+                type: "thread.activity.append",
+                commandId: CommandId.makeUnsafe(`dst-corrupt-act-${index}`),
+                threadId,
+                activity: {
+                  id: EventId.makeUnsafe(`dst-corrupt-ev-${index}`),
+                  tone: pick(rng, ["info", "tool"] as const),
+                  kind: "tool.completed",
+                  summary: `Corrupt invariance activity ${index}`,
+                  payload: { index, nonce: nextInt(rng, 1000, 9999), pad },
+                  turnId: null,
+                  createdAt: eventIso,
+                },
+                createdAt: eventIso,
+              });
+            }
+
+            const seedSnapshotPath = path.join(tempDir, "seed-corrupt-base.sqlite");
+            yield* sql`VACUUM INTO ${seedSnapshotPath}`;
+            const validSqliteBytes = yield* Effect.promise(() => fs.readFile(seedSnapshotPath));
+            yield* Effect.promise(() => fs.unlink(seedSnapshotPath));
+
+            // Append one additional uncheckpointed WAL frame after VACUUM INTO.
+            yield* apply({
+              type: "thread.meta.update",
+              commandId: CommandId.makeUnsafe("dst-corrupt-post-vacuum"),
+              threadId,
+              title: "Corrupt Rejection Thread Final",
+            });
+
+            const walPath = `${dbPath}-wal`;
+            const shmPath = `${dbPath}-shm`;
+            const [expectedDbBytes, expectedWalBytes, expectedShmBytes] = yield* Effect.promise(
+              () => Promise.all([fs.readFile(dbPath), fs.readFile(walPath), fs.readFile(shmPath)]),
+            );
+            assert.isAbove(expectedWalBytes.byteLength, 0);
+            assert.isAbove(expectedShmBytes.byteLength, 0);
+
+            const backupDir = migrationBackupDirectory(dbPath);
+            const markerPath = migrationRecoveryMarkerPath(dbPath);
+            const provenancePath = migrationBackupProvenancePath(dbPath);
+            yield* Effect.promise(() => fs.mkdir(backupDir, { recursive: true, mode: 0o700 }));
+
+            const sourceVersion = `v${LATEST_MIGRATION_ID - 1}`;
+            const dbBasename = path.basename(dbPath);
+            const btreeCorruptBytes = corruptSqliteBtreePayload(validSqliteBytes);
+
+            const corruptCases = [
+              {
+                label: "corrupt-raw-sqlite",
+                isGzip: false,
+                verifyBtreeReadable: false,
+                bytes: Buffer.from(`corrupt-sqlite-header-${"x".repeat(4096)}`, "utf8"),
+              },
+              {
+                label: "btree-corrupt-sqlite",
+                isGzip: false,
+                verifyBtreeReadable: true,
+                bytes: btreeCorruptBytes,
+              },
+              {
+                label: "truncated-gzip",
+                isGzip: true,
+                verifyBtreeReadable: false,
+                bytes: zlib.gzipSync(validSqliteBytes).subarray(0, 24),
+              },
+              {
+                label: "gzip-wrapping-corrupt-sqlite",
+                isGzip: true,
+                verifyBtreeReadable: false,
+                bytes: zlib.gzipSync(Buffer.from(`not-a-sqlite-db-${"y".repeat(4096)}`, "utf8")),
+              },
+            ] as const;
+
+            for (const [index, testCase] of corruptCases.entries()) {
+              const caseTimestamp = dstCompactTimestamp(baseMs + (index + 1) * 60_000);
+              const caseUuid = dstDeterministicUuidV4(300 + index);
+              const backupName = `${dbBasename}.pre-migration-${sourceVersion}-to-v${LATEST_MIGRATION_ID}-${caseTimestamp}-${caseUuid}.sqlite${testCase.isGzip ? ".gz" : ""}`;
+              const backupPath = path.join(backupDir, backupName);
+
+              yield* Effect.promise(async () => {
+                await fs.writeFile(backupPath, testCase.bytes, { mode: 0o600 });
+                if (testCase.verifyBtreeReadable) {
+                  const probeDb = new DatabaseSync(backupPath, { readOnly: true });
+                  try {
+                    const migrationRow = probeDb
+                      .prepare(
+                        "SELECT migration_id FROM effect_sql_migrations WHERE migration_id = ?",
+                      )
+                      .get(LATEST_MIGRATION_ID) as { readonly migration_id: number } | undefined;
+                    assert.equal(migrationRow?.migration_id, LATEST_MIGRATION_ID);
+                    let integrityPassed = false;
+                    try {
+                      const integrityRows = probeDb
+                        .prepare("PRAGMA integrity_check")
+                        .all() as Array<{
+                        readonly integrity_check: string;
+                      }>;
+                      integrityPassed =
+                        integrityRows.length === 1 && integrityRows[0]?.integrity_check === "ok";
+                    } catch {
+                      integrityPassed = false;
+                    }
+                    assert.isFalse(integrityPassed);
+                  } finally {
+                    probeDb.close();
+                  }
+                }
+
+                await fs.writeFile(
+                  markerPath,
+                  `${JSON.stringify(
+                    {
+                      version: 1,
+                      databasePath: dbPath,
+                      backupPath,
+                      sourceVersion,
+                      targetVersion: LATEST_MIGRATION_ID,
+                      lineageDivergence: null,
+                      phase: "migration-in-progress",
+                      createdAt: seededAt,
+                      resumeAttempts: 0,
+                      restore: {
+                        executable: "qooqi-restore-migration-backup",
+                        arguments: [dbPath],
+                      },
+                      recovery:
+                        "Stop every Qooqi process, then run the explicit migration-backup restore command for this database.",
+                    },
+                    null,
+                    2,
+                  )}\n`,
+                  { mode: 0o600 },
+                );
+                await fs.writeFile(
+                  provenancePath,
+                  `${JSON.stringify(
+                    {
+                      version: 1,
+                      databasePath: dbPath,
+                      backupPath,
+                      sourceVersion,
+                      targetVersion: LATEST_MIGRATION_ID,
+                      lineageDivergence: null,
+                      phase: "migration-completed",
+                      createdAt: seededAt,
+                      completedAt: seededAt,
+                    },
+                    null,
+                    2,
+                  )}\n`,
+                  { mode: 0o600 },
+                );
+              });
+
+              const [expectedMarkerBytes, expectedProvenanceBytes] = yield* Effect.promise(() =>
+                Promise.all([fs.readFile(markerPath), fs.readFile(provenancePath)]),
+              );
+
+              const restoreExit = yield* Effect.exit(restoreMarkedMigrationBackup(dbPath));
+              assert.isTrue(Exit.isFailure(restoreExit), `${testCase.label}: restore must fail`);
+
+              const schemaTooNew = yield* Effect.promise(() =>
+                inspectCompletedMigrationBackupForSchemaTooNew(dbPath, {
+                  databaseMigrationId: LATEST_MIGRATION_ID,
+                  latestSupportedMigrationId: LATEST_MIGRATION_ID - 1,
+                }),
+              );
+              assert.deepStrictEqual(schemaTooNew, {
+                kind: "restore-unavailable",
+                reason: "invalid-backup",
+              });
+
+              const [
+                actualDbBytes,
+                actualWalBytes,
+                actualShmBytes,
+                actualMarkerBytes,
+                actualProvenanceBytes,
+                tempEntries,
+                backupEntries,
+              ] = yield* Effect.promise(() =>
+                Promise.all([
+                  fs.readFile(dbPath),
+                  fs.readFile(walPath),
+                  fs.readFile(shmPath),
+                  fs.readFile(markerPath),
+                  fs.readFile(provenancePath),
+                  fs.readdir(tempDir),
+                  fs.readdir(backupDir),
+                ]),
+              );
+
+              assert.equal(
+                Buffer.compare(actualDbBytes, expectedDbBytes),
+                0,
+                `${testCase.label}: dbPath bytes changed`,
+              );
+              assert.equal(
+                Buffer.compare(actualWalBytes, expectedWalBytes),
+                0,
+                `${testCase.label}: wal bytes changed`,
+              );
+              assert.equal(
+                Buffer.compare(actualShmBytes, expectedShmBytes),
+                0,
+                `${testCase.label}: shm bytes changed`,
+              );
+              assert.equal(
+                Buffer.compare(actualMarkerBytes, expectedMarkerBytes),
+                0,
+                `${testCase.label}: marker bytes changed`,
+              );
+              assert.equal(
+                Buffer.compare(actualProvenanceBytes, expectedProvenanceBytes),
+                0,
+                `${testCase.label}: provenance bytes changed`,
+              );
+              assert.equal(
+                (
+                  JSON.parse(actualMarkerBytes.toString("utf8")) as {
+                    readonly resumeAttempts: number;
+                  }
+                ).resumeAttempts,
+                0,
+              );
+
+              assert.isFalse(
+                tempEntries.some(
+                  (name) => name.endsWith(".restore") || name.includes(".failed-migration-"),
+                ),
+                `${testCase.label}: leaked restore/failed-migration artifact`,
+              );
+              assert.isFalse(
+                backupEntries.some((name) => name.endsWith(".partial")),
+                `${testCase.label}: leaked partial artifact`,
+              );
+
+              yield* Effect.promise(() => fs.unlink(backupPath));
+            }
+
+            const allEvents = yield* Stream.runCollect(store.readAll()).pipe(
+              Effect.map((chunk) => Array.from(chunk)),
+            );
+            let replayed = createEmptyReadModel(seededAt);
+            for (const event of allEvents) {
+              replayed = yield* projectEvent(replayed, event);
+            }
+            assert.deepStrictEqual(replayed, liveModel);
 
             const integrity = yield* sql<{
               readonly integrity_check: string;

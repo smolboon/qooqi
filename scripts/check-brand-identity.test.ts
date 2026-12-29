@@ -559,8 +559,8 @@ describe("brand identity guard", () => {
           contents: `const MATES_CAPABILITY = "mates.${upstreamMate}";`,
         },
         {
-          path: "apps/server/src/mates/Layers/MateService.ts",
-          contents: `const LEGACY_MAIN_MATE_NAME = "${upstreamMateTitle}";`,
+          path: "apps/server/src/mates/mateServiceHelpers.ts",
+          contents: `export const LEGACY_MAIN_MATE_NAME = "${upstreamMateTitle}";`,
         },
         {
           path: "apps/web/src/mates/matesStore.ts",

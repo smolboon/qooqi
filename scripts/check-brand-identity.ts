@@ -428,8 +428,8 @@ const approvedIdentityLines: readonly ApprovedIdentityLine[] = [
   },
   // Backward-compatible DB backfill & refusal matcher for pre-rebrand main mate name.
   {
-    path: "apps/server/src/mates/Layers/MateService.ts",
-    line: `const LEGACY_MAIN_MATE_NAME = "${upstreamMateDisplayName}";`,
+    path: "apps/server/src/mates/mateServiceHelpers.ts",
+    line: `export const LEGACY_MAIN_MATE_NAME = "${upstreamMateDisplayName}";`,
   },
   {
     path: "apps/web/src/mates/matesStore.ts",
