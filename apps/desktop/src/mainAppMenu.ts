@@ -21,20 +21,6 @@ const DESKTOP_MENU_ZOOM_FACTOR_STEP = 1.1;
 const DESKTOP_MENU_MIN_ZOOM_FACTOR = 0.25;
 const DESKTOP_MENU_MAX_ZOOM_FACTOR = 5;
 
-export function translateAutoUpdateDisabledReason(reason: string): string {
-  const keys: Readonly<Record<string, string>> = {
-    "Automatic updates are not available because no update feed is configured.":
-      "desktop:automaticUpdatesAreNotAvailableBecauseNoUpdateFeed",
-    "Automatic updates are only available in packaged production builds.":
-      "desktop:automaticUpdatesAreOnlyAvailableInPackagedProductionBuilds",
-    "Automatic updates are disabled by the QOOQI_DISABLE_AUTO_UPDATE setting.":
-      "desktop:automaticUpdatesAreDisabledByTheQOOQIDISABLEAUTO",
-    "Automatic updates on Linux require running the AppImage build.":
-      "desktop:automaticUpdatesOnLinuxRequireRunningTheAppImageBuild",
-  };
-  return keys[reason] ? t(keys[reason]) : reason;
-}
-
 export interface AppMenuDeps {
   readonly isMacUpdateShuttingDown: () => boolean;
   readonly isAppWindow: (window: BrowserWindow) => boolean;

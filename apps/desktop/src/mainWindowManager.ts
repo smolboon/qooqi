@@ -1255,7 +1255,6 @@ export function createWindowManager(runtime: DesktopRuntimeState, deps: WindowMa
     applyWindowMaterial,
     initializeDesktopAppSnap,
     clearUnreadNotificationBadge,
-    getAttentionBadgeCount: () => attentionBadgeCount,
     setAttentionBadgeCount,
     focusMainWindow,
     openThreadFromDesktop,

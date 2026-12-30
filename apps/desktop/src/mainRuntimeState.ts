@@ -27,7 +27,7 @@ import type { syncShellEnvironment } from "./syncShellEnvironment";
 import type { DesktopWindowTranslucency } from "@qooqi/contracts";
 
 export const IPC = DESKTOP_IPC_CHANNELS;
-export const BACKEND_MAX_OLD_SPACE_ENV_KEYS = ["QOOQI_BACKEND_MAX_OLD_SPACE_MB"] as const;
+const BACKEND_MAX_OLD_SPACE_ENV_KEYS = ["QOOQI_BACKEND_MAX_OLD_SPACE_MB"] as const;
 
 export interface BundleIdentity {
   readonly path: string;
