@@ -1,19 +1,14 @@
 import {
-  MATE_DELEGATION_MESSAGE_PREFIX,
   type EditorId,
   type HubWorkItem,
   type MessageId,
-  type ProviderMentionReference,
   type ResolvedKeybindingsConfig,
   ThreadId,
   type ThreadGoalAchievement,
   type TurnId,
 } from "@qooqi/contracts";
-import { pluralize } from "~/i18n/pluralize";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import {
-  Suspense,
-  lazy,
   memo,
   useCallback,
   useContext,
@@ -24,393 +19,92 @@ import {
   useState,
   type CSSProperties,
   type ComponentProps,
-  type Dispatch,
-  type KeyboardEvent,
-  type RefObject,
-  type ReactNode,
   type ReactElement,
-  type SetStateAction,
+  type ReactNode,
+  type RefObject,
 } from "react";
-import {
-  deriveTimelineEntries,
-  formatClockDuration,
-  formatClockElapsed,
-  type WorkLogEntry,
-} from "../../session-logic";
-import type { WorkLogUserInputExchangeItem } from "../../workLog";
-import {
-  type TurnDiffSummary,
-  type WorktreeSetupResolutionAction,
-  type WorktreeSetupSnapshot,
-  type WorktreeSetupStep,
-} from "../../types";
-import { HubWorkItemCards } from "./group/HubWorkItemCard";
-import { AsyncUserInputCard } from "./AsyncUserInputCard";
-import ChatMarkdown from "../ChatMarkdown";
-import {
-  SubagentBriefCard,
-  SubagentDeliveredNote,
-  type SubagentThreadPresentation,
-} from "./SubagentThreadIntro";
-import { isWaitingOnUserWorkingLabel, type WorkingLabel } from "../ChatView.logic";
-import { InlineLinkChip } from "../InlineLinkChip";
-import {
-  ActivityLoadingIcon,
-  BotIcon,
-  ChangesIcon,
-  CircleAlertIcon,
-  CircleCheckIcon,
-  ClockIcon,
-  GitForkIcon,
-  GoalIcon,
-  MessageDeliveryCheckIcon,
-  type LucideIcon,
-  PencilIcon,
-  PinIcon,
-  SteerIcon,
-  Undo2Icon,
-  WorktreeIcon,
-} from "~/lib/icons";
-import { pinActionLabel } from "~/lib/pin";
-import { syncAnimationsToTimelineOrigin } from "~/lib/animationTimelineSync";
-import { useStableCallback } from "~/hooks/useStableCallback";
-import { useExecutionImageSource } from "~/hooks/useExecutionImageSource";
-import { mapsEqual, setsEqual, useStableValue } from "~/hooks/useStableValue";
-import { MCP_CONNECTORS_ON, SWARMS_ON } from "~/betaFeatures";
-import { McpConnectorProposalCard } from "../settings/McpConnectorProposalCard";
-import { SwarmCard } from "./SwarmCard";
-import { Button } from "../ui/button";
-import { LiveStatusSpinner } from "../ui/spinner";
-import { composerOverlayScrollFadeVars } from "./composerOverlay";
-import { CrossTaskOriginLabel, type CrossTaskOrigin } from "./CrossTaskOriginLabel";
-import { ForkSourceDivider, type ForkSourceReference } from "./ForkSourceDivider";
-import { ProviderHandoffDivider } from "./ProviderHandoffDivider";
-import { UsageLimitPauseDivider } from "./UsageLimitPauseDivider";
-import { ClaudeLoginExpiredDivider } from "./ClaudeLoginExpiredDivider";
-import { ThreadErrorBanner } from "./ThreadErrorBanner";
-import { QooqiThreadCreationCard } from "./QooqiThreadCreationCard";
-import { CanvasTurnCard } from "../canvas/CanvasTurnCard";
-import { WorkerMonitorNoticePill } from "./WorkerMonitorNoticePill";
-import { hubWorkBriefFromPrompt } from "~/mates/mateThread.logic";
-import { mateByThreadId } from "~/mates/matesState.logic";
-import { useMatesStore } from "~/mates/matesStore";
-
-const LazyMatesNoticeRow = lazy(() =>
-  import("../mates/MatesNoticeRow").then((mod) => ({ default: mod.MatesNoticeRow })),
-);
-const LazyMatesMessageFromRow = lazy(() =>
-  import("../mates/MatesNoticeRow").then((mod) => ({ default: mod.MatesMessageFromRow })),
-);
-const LazyMatesHubBriefRow = lazy(() =>
-  import("../mates/MatesNoticeRow").then((mod) => ({ default: mod.MatesHubBriefRow })),
-);
-import { buildExpandedImagePreview, ExpandedImagePreview } from "./ExpandedImagePreview";
-import { ProposedPlanCard } from "./ProposedPlanCard";
-import { InlineVisual } from "./InlineVisual";
-import { InlineVisualEmbedContext } from "./inlineVisualEmbedContext";
-import { DiffStatLabel } from "./DiffStatLabel";
-import { ReviewChangesButton } from "./ReviewChangesButton";
-import { FileEntryIcon } from "./FileEntryIcon";
-import { InlineMentionChip } from "./InlineMentionChip";
-import { InlineSkillChip } from "./InlineSkillChip";
-import { InlineSlashCommandChip } from "./InlineSlashCommandChip";
-import { InlineAgentChip } from "./InlineAgentChip";
-import { EditedFileRow } from "./EditedFileRow";
-import { MessageActionButton, MESSAGE_ACTION_ICON_CLASS_NAME } from "./MessageActionButton";
-import { MessageCopyButton } from "./MessageCopyButton";
-import { AssistantSelectionsSummaryChip } from "./AssistantSelectionsSummaryChip";
-import { FileAttachmentChip } from "./FileAttachmentChip";
-import { FileCommentsSummaryChip } from "./FileCommentsSummaryChip";
-import { BrowserAnnotationStrip } from "./BrowserAnnotationStrip";
-import { UserMessagePastedTextCard } from "./PastedTextChip";
-import { UserMessagePullRequestContextCard } from "./PullRequestContextCard";
-import {
-  EditedFileRowContent,
-  renderWorkEntryIcon,
-  TimelineWorkEntryRow,
-} from "./TimelineWorkEntryRow";
-import {
-  hasLeadingUserMedia,
-  resolveUserTurnMarker,
-  type UserTurnMarkerKind,
-} from "./userTurnMarker";
-import {
-  canSubmitUserMessageEdit,
-  type CollapsedTurnItem,
-  type CollapsedTurnLine,
-  collapsedTurnLines,
-  collectAbsoluteFilePathsFromWorkEntries,
-  collectInlineVisualEmbedOwners,
-  collectInlineVisuals,
-  foldedTurnItems,
-  formatTurnHeaderLabel,
-  hasGenericFileChangeEntry,
-  inlineWorkLines,
-  isPinnedSubagentRunEntry,
-  isWorkRowYieldedToLiveToolCall,
-  type MessagesTimelineRow,
-  type MessagesTimelineRowsInput,
-  resolveAssistantMessageCopyState,
-  resolveAssistantMessageDisplayText,
-  resolveLiveTailClaim,
-  resolveThreadFindJumpTarget,
-  resolveWorkEntryJumpTarget,
-  standaloneWorkGroupListEntries,
-  standaloneWorkLines,
-  qooqiThreadCreationsOf,
-  turnHeaderShowsWithoutWork,
-  type TurnTiming,
-  withoutLiveToolCallRun,
-  type WorkLine,
-} from "./MessagesTimeline.logic";
-import { useTimelineRows } from "./useTimelineRows";
-import { rewriteThreadIdsAsMarkdownLinks } from "./project/projectPanel.logic";
-import { LiveToolCallLine, ToolCallGroupSummaryRow } from "./ToolCallGroupSummaryRow";
-import { TurnHeaderLine } from "./TurnHeaderLine";
-import { readLegendListState } from "./transcriptScroll";
-import { TranscriptReadingContext } from "./transcriptReadingContext";
-import { getScrollContainer, useTailAnchorScroll } from "./useTailAnchorScroll";
-import { useTimelineRowOverlapGuard } from "./useTimelineRowOverlapGuard";
-import { useTimelineRowHeightHints } from "./useTimelineRowHeightHints";
-import {
-  deriveDisplayedUserMessageState,
-  type ParsedTerminalContextEntry,
-} from "~/lib/terminalContext";
-import { cn } from "~/lib/utils";
-import { MUTED_LABEL_TEXT_CLASS_NAME, MUTED_LABEL_TEXT_COLOR } from "~/surfaceStyles";
 import {
   DEFAULT_CHAT_FONT_SIZE_PX,
   normalizeChatFontSizePx,
   type TimestampFormat,
 } from "../../appSettings";
+import { getAppTypographyScale } from "../../lib/appTypography";
+import { deriveTimelineEntries } from "../../session-logic";
+import {
+  type TurnDiffSummary,
+  type WorktreeSetupResolutionAction,
+  type WorktreeSetupSnapshot,
+} from "../../types";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { mapsEqual, setsEqual, useStableValue } from "~/hooks/useStableValue";
+import { useTranslation } from "~/i18n";
+import { ActivityLoadingIcon, MessageDeliveryCheckIcon } from "~/lib/icons";
+import { cn } from "~/lib/utils";
+import { mateByThreadId } from "~/mates/matesState.logic";
+import { useMatesStore } from "~/mates/matesStore";
+import { isWaitingOnUserWorkingLabel, type WorkingLabel } from "../ChatView.logic";
+import { composerOverlayScrollFadeVars } from "./composerOverlay";
 import {
   CHAT_COLUMN_FRAME_CLASS_NAME,
   CHAT_COLUMN_GUTTER_CLASS_NAME,
   ENVIRONMENT_CONTENT_INSET_MOTION_CLASS,
 } from "./composerPickerStyles";
-import { formatDayAwareTimestamp } from "../../timestampFormat";
-import { resolveUserMessageMarkdownText } from "./userMessageTerminalContexts";
-import { splitPromptIntoDisplaySegments } from "~/composer-editor-mentions";
 import {
   getChatMessageFooterTextStyle,
   getChatTranscriptTextStyle,
-  getChatTranscriptUserMessageLineHeightPx,
   getChatTranscriptUserMessageTextStyle,
-  USER_MESSAGE_BUBBLE_BACKGROUND_CLASS_NAME,
-  USER_MESSAGE_BUBBLE_MULTILINE_RADIUS_CLASS_NAME,
-  USER_MESSAGE_BUBBLE_SHELL_CHROME_CLASS_NAME,
-  USER_INPUT_EXCHANGE_BUBBLE_CLASS_NAME,
   userMessageBubbleBorderClassName,
-  WORK_ROW_DISCLOSED_CLASS_NAME,
-  WORK_ROW_STACK_CLASS_NAME,
 } from "./chatTypography";
-import { DisclosureChevron } from "../ui/DisclosureChevron";
-import { DisclosureRegion } from "../ui/DisclosureRegion";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
+import { type CrossTaskOrigin } from "./CrossTaskOriginLabel";
+import { type ExpandedImagePreview } from "./ExpandedImagePreview";
+import { ForkSourceDivider, type ForkSourceReference } from "./ForkSourceDivider";
+import { InlineVisual } from "./InlineVisual";
+import { InlineVisualEmbedContext } from "./inlineVisualEmbedContext";
 import {
-  DISCLOSURE_CLEANUP_BUFFER_MS,
-  DISCLOSURE_TRANSITION_MS,
-  disclosureContentClassName,
-} from "~/lib/disclosureMotion";
-import { getAppTypographyScale } from "../../lib/appTypography";
-import { UserMessageCollapsibleText } from "./UserMessageCollapsibleText";
+  collectInlineVisualEmbedOwners,
+  collectInlineVisuals,
+  isWorkRowYieldedToLiveToolCall,
+  type MessagesTimelineRow,
+  type MessagesTimelineRowsInput,
+  resolveLiveTailClaim,
+  type TurnTiming,
+} from "./MessagesTimeline.logic";
 import {
-  resolveActiveTrailSnapshot,
-  type ActiveTrailSnapshot,
-  type MessageTrailAnchor,
-} from "./messageTrail.logic";
+  createInlineVisualEmbedResolverCache,
+  ignoreTimelineImageLoad,
+  sameTimelineStructure,
+  TRAIL_VIEWABILITY_CONFIG,
+  type LiveToolCallClaim,
+  type MessagesTimelineController,
+  type MessagesTimelineRowRenderContext,
+} from "./MessagesTimeline.shared";
+import { MessagesTimelineRowContent } from "./MessagesTimelineRowContent";
+import { type ActiveTrailSnapshot } from "./messageTrail.logic";
+import { type SubagentThreadPresentation } from "./SubagentThreadIntro";
+import { type ThreadFindHighlight } from "./threadFind.logic";
+import { TranscriptReadingContext } from "./transcriptReadingContext";
+import { getScrollContainer, useTailAnchorScroll } from "./useTailAnchorScroll";
+import { useTimelineRowHeightHints } from "./useTimelineRowHeightHints";
+import { useTimelineRowOverlapGuard } from "./useTimelineRowOverlapGuard";
+import { useTimelineRows } from "./useTimelineRows";
+import { useMessagesTimelineController } from "./useMessagesTimelineController";
+import { useMessagesTimelineScroll } from "./useMessagesTimelineScroll";
 import {
-  applyActiveChatFindMatch,
-  collectCaseInsensitiveSubstringRanges,
-  splitTextWithFindMatches,
-  threadFindMarkdownProps,
-  type ThreadFindHighlight,
-  type ThreadFindMatch,
-} from "./threadFind.logic";
-import { useTranslation } from "~/i18n";
+  useMessageSendEnterAnimations,
+  useOptionalEventCallback,
+  useSettledTurnCollapseTransitions,
+  useWorktreeSetupPresentation,
+} from "./useMessagesTimelineTransitions";
+
+export type { MessagesTimelineController };
 
 const EMPTY_EDITOR_KEYBINDINGS: ResolvedKeybindingsConfig = [];
 const EMPTY_AVAILABLE_EDITORS: ReadonlyArray<EditorId> = [];
-const MAX_VISIBLE_CHANGED_FILES = 3;
 const BOTTOM_CONTENT_INSET_PX = 64;
-const MESSAGE_HOVER_REVEAL_CLASS_NAME =
-  "opacity-0 transition-opacity pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto";
-const JUMP_HIGHLIGHT_DURATION_MS = 1200;
-const FIND_FINE_SCROLL_RETRY_TIMEOUT_MS = 900;
-const FIND_FINE_SCROLL_MAX_RETRY_FRAMES = 90;
-const MESSAGE_SEND_ENTER_ANIMATION_MS = 180;
-const MESSAGE_SEND_ENTER_CLEANUP_BUFFER_MS = 60;
-const TRAIL_VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 0 } as const;
 const EMPTY_GOAL_ACHIEVEMENTS: readonly ThreadGoalAchievement[] = [];
 const EMPTY_GOAL_ACHIEVEMENTS_BY_TURN_ID = new Map<TurnId, ThreadGoalAchievement>();
 const EMPTY_MESSAGE_ID_SET: ReadonlySet<MessageId> = new Set();
-
-// LegendList access goes through module-level helpers: an inline `ref.current` on `listRef ?? fallbackListRef` makes React Compiler bail out.
-function scrollLegendListToEnd(listRef: RefObject<LegendListRef | null>): void {
-  void listRef.current?.scrollToEnd?.({ animated: false });
-}
-
-function scrollLegendListToIndex(
-  listRef: RefObject<LegendListRef | null>,
-  params: Parameters<LegendListRef["scrollToIndex"]>[0],
-): Promise<void> | undefined {
-  return listRef.current?.scrollToIndex(params);
-}
-
-export interface MessagesTimelineController {
-  scrollToMessage: (
-    messageId: MessageId,
-    options?: { segmentIndex?: number; fineScrollFind?: boolean },
-  ) => void;
-  setActiveFindMatch: (match: ThreadFindMatch | null) => void;
-  scrollToWorkEntry: (entryId: string) => void;
-}
-
-const USER_TURN_MARKER_PRESENTATION: Record<
-  UserTurnMarkerKind,
-  { readonly Icon: LucideIcon; readonly label: string }
-> = {
-  automation: { Icon: ClockIcon, label: "Sent via Automation" },
-  agent: { Icon: BotIcon, label: "Sent by agent" },
-  steer: { Icon: SteerIcon, label: "Steering conversation" },
-};
-
-function UserDispatchModeChip({
-  dispatchMode,
-  dispatchOrigin,
-  hasLeadingMedia,
-}: {
-  dispatchMode: TimelineMessage["dispatchMode"];
-  dispatchOrigin: TimelineMessage["dispatchOrigin"];
-  hasLeadingMedia: boolean;
-}) {
-  const markerKind = resolveUserTurnMarker({ dispatchMode, dispatchOrigin });
-  if (!markerKind) {
-    return null;
-  }
-
-  const { Icon, label } = USER_TURN_MARKER_PRESENTATION[markerKind];
-  return (
-    <div
-      className={cn(
-        "inline-flex items-center gap-1.5 self-end px-0 text-ui-sm font-normal tracking-[0.01em] text-[var(--color-text-foreground-tertiary)]",
-        hasLeadingMedia ? "mb-3" : "mb-1.5",
-      )}
-    >
-      <Icon className="size-3 shrink-0 text-[var(--color-text-foreground-tertiary)]" />
-      <span>{label}</span>
-    </div>
-  );
-}
-
-function cssAttributeSelectorValue(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-}
-
-function getMonotonicTimeMs(): number {
-  return typeof performance === "undefined" ? Date.now() : performance.now();
-}
-
-function WorktreeSetupStepGlyph({ status }: { status: WorktreeSetupStep["status"] }) {
-  if (status === "done") {
-    return <CircleCheckIcon className="size-2.5 text-[var(--color-text-foreground)]" />;
-  }
-  if (status === "active") {
-    return <LiveStatusSpinner className="size-2.5 text-[var(--color-text-foreground)]" />;
-  }
-  if (status === "error") {
-    return <CircleAlertIcon className="size-2.5 text-destructive" />;
-  }
-  // Lucide circles render at ~83% of their box, so an 8px ring matches the
-  // visible diameter of the size-2.5 spinner/check glyphs.
-  return <span className="block size-2 rounded-full border border-[color:var(--color-border)]" />;
-}
-
-function WorktreeSetupCard({
-  steps,
-  pendingAction,
-  onResolve,
-}: {
-  steps: ReadonlyArray<WorktreeSetupStep>;
-  pendingAction?: WorktreeSetupResolutionAction | null | undefined;
-  onResolve?: ((action: WorktreeSetupResolutionAction) => void) | undefined;
-}) {
-  const { t } = useTranslation();
-
-  const canResolve =
-    onResolve !== undefined &&
-    steps.every((step) => step.status !== "error") &&
-    !steps.some((step) => step.id === "start-session" && step.status !== "pending");
-  return (
-    <div className="w-fit max-w-full rounded-xl border border-[color:var(--color-border-light)] bg-[var(--color-background-elevated-primary)] px-3.5 py-3 font-system-ui shadow-xs">
-      <div className="flex items-center gap-2">
-        <WorktreeIcon className="size-3.5 shrink-0 text-[var(--color-text-foreground-tertiary)]" />
-        <span
-          ref={syncAnimationsToTimelineOrigin}
-          className="shimmer text-ui-lg font-medium text-muted-foreground"
-        >
-          {t("git:timeline_preparingWorktree")}
-        </span>
-      </div>
-      <ol className="mt-2 flex flex-col">
-        {steps.map((step, index) => {
-          const isLast = index === steps.length - 1;
-          return (
-            <li key={step.id} className="relative flex items-center gap-2.5 py-[3px]">
-              {isLast ? null : (
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "absolute left-[6.5px] top-1/2 h-full w-px",
-                    step.status === "done"
-                      ? "bg-[var(--color-text-foreground)]"
-                      : "bg-[color:var(--color-border)]",
-                  )}
-                />
-              )}
-              <span className="relative z-10 flex size-3.5 shrink-0 items-center justify-center rounded-full bg-[var(--color-background-elevated-primary)]">
-                <WorktreeSetupStepGlyph status={step.status} />
-              </span>
-              <span
-                className={cn(
-                  "text-ui-lg leading-5",
-                  step.status === "active" || step.status === "done"
-                    ? "text-[var(--color-text-foreground)]"
-                    : step.status === "error"
-                      ? "text-destructive"
-                      : "text-[var(--color-text-foreground-tertiary)] opacity-70",
-                )}
-              >
-                {step.label}
-                {step.status === "error" ? t("chat:timeline_failed") : ""}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-      {canResolve ? (
-        <div className="mt-2.5 flex items-center gap-1.5">
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={pendingAction != null}
-            onClick={() => onResolve("work-locally")}
-          >
-            {pendingAction === "work-locally" ? t("chat:switchingToLocal") : t("chat:workLocally")}
-          </Button>
-          <Button
-            size="xs"
-            variant="ghost"
-            disabled={pendingAction != null}
-            onClick={() => onResolve("cancel")}
-          >
-            {pendingAction === "cancel" ? t("chat:cancelling") : t("common:form_cancel")}
-          </Button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
+const EMPTY_LIVE_SUBAGENT_RUN_ENTRY_IDS: ReadonlySet<string> = new Set();
 
 interface MessagesTimelineProps {
   hasMessages: boolean;
@@ -501,8 +195,6 @@ interface MessagesTimelineProps {
   findHighlight?: ThreadFindHighlight | null;
 }
 
-const EMPTY_LIVE_SUBAGENT_RUN_ENTRY_IDS: ReadonlySet<string> = new Set();
-
 export const MessagesTimeline = memo(function MessagesTimeline({
   hasMessages,
   heightCacheScope,
@@ -589,7 +281,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   contentInsetBottomClearancePx,
   findHighlight: findHighlightProp,
 }: MessagesTimelineProps) {
-  const { t, formatLocale } = useTranslation();
+  const { t } = useTranslation();
 
   // Defaults resolved in the body: an AssignmentPattern in the parameter list silently makes React Compiler bail out on the whole component.
   const workingLabel = workingLabelProp ?? t("chat:timeline_thinking");
@@ -714,10 +406,15 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   const [expandedUserMessagesById, setExpandedUserMessagesById] = useState<Record<string, boolean>>(
     {},
   );
+  const toggleUserMessageExpanded = useCallback((messageId: MessageId) => {
+    setExpandedUserMessagesById((previous) => ({
+      ...previous,
+      [messageId]: !(previous[messageId] ?? false),
+    }));
+  }, []);
   const [editingUserMessageId, setEditingUserMessageId] = useState<MessageId | null>(null);
   const [submittingEditedUserMessageId, setSubmittingEditedUserMessageId] =
     useState<MessageId | null>(null);
-  const [highlightedMessageId, setHighlightedMessageId] = useState<MessageId | null>(null);
   const goalAchievements = goalAchievementsProp ?? EMPTY_GOAL_ACHIEVEMENTS;
   const goalAchievementByTurnId = useMemo<ReadonlyMap<TurnId, ThreadGoalAchievement>>(() => {
     if (goalAchievements.length === 0) {
@@ -734,10 +431,6 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   const fallbackListRef = useRef<LegendListRef | null>(null);
   const resolvedListRef = listRef ?? fallbackListRef;
   const timelineRootRef = useRef<HTMLDivElement | null>(null);
-  const activeFindMatchRef = useRef<ThreadFindMatch | null>(null);
-  useLayoutEffect(() => {
-    activeFindMatchRef.current = findHighlight?.activeMatch ?? null;
-  }, [findHighlight]);
   const observeTimelineRow = useTimelineRowOverlapGuard();
   const canRememberRowHeight = useCallback(
     (row: MessagesTimelineRow) =>
@@ -924,7 +617,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
   const liveToolCallGroupId = liveTailClaim?.groupId ?? null;
   const liveToolCallChunkId = liveTailClaim?.chunkId ?? null;
   const liveToolCallEntryOnly = liveTailClaim?.entryOnly;
-  const liveToolCallClaim = useMemo(
+  const liveToolCallClaim = useMemo<LiveToolCallClaim | null>(
     () =>
       liveToolCallGroupId !== null && liveToolCallChunkId !== null
         ? {
@@ -968,179 +661,16 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     structuralRows,
     enteringUserMessageIds,
   );
-  const rowsRef = useRef(rows);
-  useEffect(() => {
-    rowsRef.current = rows;
-  }, [rows]);
-  const jumpHighlightTimeoutRef = useRef<number | null>(null);
-  const findFineScrollFrameRef = useRef<number | null>(null);
-  useEffect(
-    () => () => {
-      if (jumpHighlightTimeoutRef.current !== null) {
-        window.clearTimeout(jumpHighlightTimeoutRef.current);
-      }
-      if (findFineScrollFrameRef.current !== null) {
-        window.cancelAnimationFrame(findFineScrollFrameRef.current);
-      }
-    },
-    [],
-  );
-  useEffect(() => {
-    if (!controllerRef) {
-      return;
-    }
-    const scrollToMessage = (
-      messageId: MessageId,
-      segmentIndex?: number,
-    ): ReturnType<typeof resolveThreadFindJumpTarget> => {
-      const target = resolveThreadFindJumpTarget(rowsRef.current, {
-        messageId,
-        ...(segmentIndex === undefined ? {} : { segmentIndex }),
-      });
-      if (!target) {
-        return null;
-      }
-      onNavigate?.();
-      if (target.expandCollapsedWorkMessageId) {
-        setCollapsedWorkExpanded(target.expandCollapsedWorkMessageId, true);
-      }
-      setExpandedUserMessagesById((previous) => {
-        const expandIds = [messageId, target.visibleMessageId];
-        let changed = false;
-        const next = { ...previous };
-        for (const id of expandIds) {
-          if (next[id] !== true) {
-            next[id] = true;
-            changed = true;
-          }
-        }
-        return changed ? next : previous;
-      });
-      void scrollLegendListToIndex(resolvedListRef, {
-        index: target.rowIndex,
-        animated: true,
-        viewPosition: 0.2,
-      });
-      return target;
-    };
-    const clearJumpHighlightAfterDelay = () => {
-      if (jumpHighlightTimeoutRef.current !== null) {
-        window.clearTimeout(jumpHighlightTimeoutRef.current);
-      }
-      jumpHighlightTimeoutRef.current = window.setTimeout(() => {
-        setHighlightedMessageId(null);
-        jumpHighlightTimeoutRef.current = null;
-      }, JUMP_HIGHLIGHT_DURATION_MS);
-    };
-    const cancelPendingFindFineScroll = () => {
-      if (findFineScrollFrameRef.current !== null) {
-        window.cancelAnimationFrame(findFineScrollFrameRef.current);
-        findFineScrollFrameRef.current = null;
-      }
-    };
-    const applyActiveFindMatch = () => {
-      const root = timelineRootRef.current;
-      const match = activeFindMatchRef.current;
-      applyActiveChatFindMatch(root, null);
-      if (!root || match === null) {
-        return;
-      }
-      const segmentSelector =
-        match.segmentIndex === undefined
-          ? ":not([data-chat-find-segment-index])"
-          : `[data-chat-find-segment-index="${String(match.segmentIndex)}"]`;
-      const scope = root.querySelector(
-        `[data-chat-find-document-id="${cssAttributeSelectorValue(match.messageId)}"]${segmentSelector}`,
-      );
-      applyActiveChatFindMatch(scope, match);
-    };
-    const scheduleFindMatchFineScroll = (
-      target: NonNullable<ReturnType<typeof resolveThreadFindJumpTarget>>,
-    ) => {
-      cancelPendingFindFineScroll();
-      const deadlineMs = getMonotonicTimeMs() + FIND_FINE_SCROLL_RETRY_TIMEOUT_MS;
-      let attempts = 0;
-      const tick = () => {
-        findFineScrollFrameRef.current = null;
-        const root = timelineRootRef.current;
-        if (!root) {
-          return;
-        }
-        applyActiveFindMatch();
-        const narrationId = target.collapsedNarrationMessageId;
-        const scope =
-          narrationId === undefined
-            ? root
-            : (root.querySelector(
-                `[data-chat-find-narration-id="${cssAttributeSelectorValue(narrationId)}"]`,
-              ) ?? root);
-        const activeMatch = scope.querySelector('[data-chat-find-match="active"]');
-        if (activeMatch instanceof HTMLElement) {
-          activeMatch.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
-          return;
-        }
-        if (narrationId !== undefined) {
-          const narration = root.querySelector(
-            `[data-chat-find-narration-id="${cssAttributeSelectorValue(narrationId)}"]`,
-          );
-          if (narration instanceof HTMLElement) {
-            narration.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
-            return;
-          }
-        }
-        attempts += 1;
-        if (getMonotonicTimeMs() <= deadlineMs && attempts < FIND_FINE_SCROLL_MAX_RETRY_FRAMES) {
-          findFineScrollFrameRef.current = window.requestAnimationFrame(tick);
-        }
-      };
-      findFineScrollFrameRef.current = window.requestAnimationFrame(tick);
-    };
-    const controller: MessagesTimelineController = {
-      scrollToMessage: (messageId, options) => {
-        cancelPendingFindFineScroll();
-        const target = scrollToMessage(messageId, options?.segmentIndex);
-        if (!target) {
-          return;
-        }
-        setHighlightedMessageId(target.visibleMessageId);
-        clearJumpHighlightAfterDelay();
-        if (options?.fineScrollFind || target.collapsedNarrationMessageId) {
-          scheduleFindMatchFineScroll(target);
-        }
-      },
-      setActiveFindMatch: (match) => {
-        activeFindMatchRef.current = match;
-        applyActiveFindMatch();
-      },
-      scrollToWorkEntry: (entryId) => {
-        const target = resolveWorkEntryJumpTarget(rowsRef.current, entryId);
-        if (!target) return;
-        onNavigate?.();
-        const selector = `[data-subagent-run-card="${cssAttributeSelectorValue(target.cardEntryId)}"]`;
-        const mounted = timelineRootRef.current?.querySelector(selector);
-        const pinnedOnScreen =
-          mounted instanceof HTMLElement && !mounted.closest('[aria-hidden="true"], [inert]');
-        if (target.expandCollapsedWorkMessageId && !pinnedOnScreen) {
-          setCollapsedWorkExpanded(target.expandCollapsedWorkMessageId, true);
-        }
-        if (mounted instanceof HTMLElement) {
-          mounted.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
-          return;
-        }
-        void scrollLegendListToIndex(resolvedListRef, {
-          index: target.rowIndex,
-          animated: true,
-          viewPosition: 0.3,
-        });
-      },
-    };
-    controllerRef.current = controller;
-    return () => {
-      if (controllerRef.current === controller) {
-        controllerRef.current = null;
-      }
-    };
-  }, [controllerRef, onNavigate, resolvedListRef, setCollapsedWorkExpanded]);
+  const highlightedMessageId = useMessagesTimelineController({
+    controllerRef,
+    resolvedListRef,
+    timelineRootRef,
+    rows,
+    findHighlight,
+    onNavigate,
+    setCollapsedWorkExpanded,
+    setExpandedUserMessagesById,
+  });
   const tailContentRowId = useMemo(() => {
     for (let index = rows.length - 1; index >= 0; index -= 1) {
       const row = rows[index]!;
@@ -1150,243 +680,38 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     }
     return null;
   }, [rows, liveToolCallClaim]);
-  const tailScrollFrameRef = useRef<number | null>(null);
-  const tailScrollTimeoutsRef = useRef<number[]>([]);
-  const tailExpansionScrollSuppressedRef = useRef(false);
-  const clearTailExpansionScrollTimers = useCallback(() => {
-    if (tailScrollFrameRef.current !== null) {
-      window.cancelAnimationFrame(tailScrollFrameRef.current);
-      tailScrollFrameRef.current = null;
-    }
-    for (const timeoutId of tailScrollTimeoutsRef.current) {
-      window.clearTimeout(timeoutId);
-    }
-    tailScrollTimeoutsRef.current = [];
-  }, []);
-  const scrollTailExpansionToEnd = useCallback(() => {
-    clearTailExpansionScrollTimers();
-    if (tailExpansionScrollSuppressedRef.current) {
-      return;
-    }
-    const scrollToEnd = () => {
-      scrollLegendListToEnd(resolvedListRef);
-    };
-    tailScrollFrameRef.current = window.requestAnimationFrame(() => {
-      tailScrollFrameRef.current = null;
-      scrollToEnd();
-    });
-    for (const delay of [80, 180, 260]) {
-      const timeoutId = window.setTimeout(scrollToEnd, delay);
-      tailScrollTimeoutsRef.current.push(timeoutId);
-    }
-  }, [clearTailExpansionScrollTimers, resolvedListRef]);
-  useEffect(() => clearTailExpansionScrollTimers, [clearTailExpansionScrollTimers]);
-  const ignoreTimelineImageLoad = useCallback(() => {}, []);
   const latestEditableUserMessageId = editableUserMessageId ?? null;
-  const previousRowCountRef = useRef(readingTarget ? 0 : rows.length);
-  useLayoutEffect(() => {
-    if (!readingTarget || !reading?.restore.isPending() || readingIndex < 0) return;
-    if (!previousRowCountRef.current) {
-      reading.restore.finish();
-      return;
-    }
-    // A prepend can remeasure rows above the target while LegendList is scrolling to an estimated position.
-    const params = { index: readingIndex, viewOffset: readingTarget.viewOffset, animated: false };
-    let cancelled = false;
-    void scrollLegendListToIndex(resolvedListRef, params)?.then(() => {
-      if (cancelled || !reading.restore.isPending()) return;
-      reading.restore.finish();
-      const state = readLegendListState(resolvedListRef);
-      if (
-        state &&
-        Math.abs(state.positionAtIndex(readingIndex) - state.scroll - params.viewOffset) > 1
-      ) {
-        void scrollLegendListToIndex(resolvedListRef, params);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [reading, readingTarget, readingIndex, resolvedListRef]);
-  useEffect(() => {
-    const previousRowCount = previousRowCountRef.current;
-    previousRowCountRef.current = rows.length;
-    if (previousRowCount > 0 || rows.length === 0 || reading?.initial) {
-      return;
-    }
-    onIsAtEndChange?.(true);
-    const frameId = window.requestAnimationFrame(() => {
-      scrollLegendListToEnd(resolvedListRef);
-    });
-    return () => {
-      window.cancelAnimationFrame(frameId);
-    };
-  }, [onIsAtEndChange, resolvedListRef, rows.length, reading]);
-  const userMessageAnchors = useMemo<MessageTrailAnchor[]>(() => {
-    const anchors: MessageTrailAnchor[] = [];
-    structuralRows.forEach((row, index) => {
-      if (row.kind === "message" && row.message.role === "user") {
-        anchors.push({ id: row.message.id, rowIndex: index });
-      }
-    });
-    return anchors;
-  }, [structuralRows]);
-  const userMessageAnchorsRef = useRef(userMessageAnchors);
-  useLayoutEffect(() => {
-    userMessageAnchorsRef.current = userMessageAnchors;
-  }, [userMessageAnchors]);
-  const emitTrailHighlightsForViewport = useCallback(
-    (topRowIndex: number, bottomRowIndex: number) => {
-      if (!onTrailHighlightsChange || !Number.isFinite(topRowIndex)) {
-        return;
-      }
-      onTrailHighlightsChange(
-        resolveActiveTrailSnapshot(userMessageAnchorsRef.current, topRowIndex, bottomRowIndex),
-      );
-    },
-    [onTrailHighlightsChange],
-  );
-  // At-end ownership stays synchronous: auto-follow reads it in the same frame, and deferring could let scrollToEnd override a user scroll.
-  const listScrollFrameRef = useRef<number | null>(null);
-  const scrollbarHideTimerRef = useRef<number | null>(null);
-  const scrollbarElementRef = useRef<HTMLElement | null>(null);
-  const revealChatScrollbar = useCallback((element: HTMLElement | null) => {
-    if (!element) return;
-    scrollbarElementRef.current = element;
-    if (!element.hasAttribute("data-chat-scrollbar-active")) {
-      element.setAttribute("data-chat-scrollbar-active", "true");
-    }
-    if (scrollbarHideTimerRef.current !== null) {
-      window.clearTimeout(scrollbarHideTimerRef.current);
-    }
-    scrollbarHideTimerRef.current = window.setTimeout(() => {
-      scrollbarHideTimerRef.current = null;
-      scrollbarElementRef.current?.removeAttribute("data-chat-scrollbar-active");
-    }, 900);
-  }, []);
-  useEffect(() => {
-    return () => {
-      if (listScrollFrameRef.current !== null) {
-        window.cancelAnimationFrame(listScrollFrameRef.current);
-        listScrollFrameRef.current = null;
-      }
-      if (scrollbarHideTimerRef.current !== null) {
-        window.clearTimeout(scrollbarHideTimerRef.current);
-        scrollbarHideTimerRef.current = null;
-      }
-      scrollbarElementRef.current?.removeAttribute("data-chat-scrollbar-active");
-      scrollbarElementRef.current?.removeAttribute("data-chat-scrollbar-edge");
-    };
-  }, []);
-  const handleListScroll = useCallback<NonNullable<MessagesTimelineProps["onMessagesScroll"]>>(
-    (event) => {
-      const target = scrollbarElementRef.current;
-      if (
-        target &&
-        (target.hasAttribute("data-chat-scrollbar-active") ||
-          target.hasAttribute("data-chat-scrollbar-edge") ||
-          document.activeElement === target)
-      ) {
-        revealChatScrollbar(target);
-      }
-      onMessagesScroll?.(event);
-      const state = readLegendListState(resolvedListRef);
-      if (!state) {
-        return;
-      }
-      tailExpansionScrollSuppressedRef.current = !state.isAtEnd;
-      if (!state.isAtEnd) {
-        clearTailExpansionScrollTimers();
-      }
-      onIsAtEndChange?.(state.isAtEnd);
-      if (!onTrailHighlightsChange || listScrollFrameRef.current !== null) {
-        return;
-      }
-      listScrollFrameRef.current = window.requestAnimationFrame(() => {
-        listScrollFrameRef.current = null;
-        const frameState = readLegendListState(resolvedListRef);
-        if (frameState) {
-          emitTrailHighlightsForViewport(frameState.start, frameState.end);
-        }
-      });
-    },
-    [
-      clearTailExpansionScrollTimers,
-      emitTrailHighlightsForViewport,
-      onIsAtEndChange,
-      onMessagesScroll,
-      onTrailHighlightsChange,
-      resolvedListRef,
-      revealChatScrollbar,
-    ],
-  );
-  const suppressTailExpansionScroll = useCallback(() => {
-    tailExpansionScrollSuppressedRef.current = true;
-    clearTailExpansionScrollTimers();
-  }, [clearTailExpansionScrollTimers]);
-  // Retries only keep an existing bottom stick; a user gesture must cancel every delayed re-stick.
-  const handleMessagesPointerCancel = useCallback<
-    NonNullable<MessagesTimelineProps["onMessagesPointerCancel"]>
-  >(
-    (event) => {
-      clearTailExpansionScrollTimers();
-      onMessagesPointerCancel?.(event);
-    },
-    [clearTailExpansionScrollTimers, onMessagesPointerCancel],
-  );
-  const handleMessagesPointerDown = useCallback<
-    NonNullable<MessagesTimelineProps["onMessagesPointerDown"]>
-  >(
-    (event) => {
-      clearTailExpansionScrollTimers();
-      if (event.currentTarget instanceof HTMLElement) {
-        const rect = event.currentTarget.getBoundingClientRect();
-        if (event.clientX >= rect.right - 20) {
-          revealChatScrollbar(event.currentTarget);
-        }
-      }
-      onMessagesPointerDown?.(event);
-    },
-    [clearTailExpansionScrollTimers, onMessagesPointerDown, revealChatScrollbar],
-  );
-  const handleMessagesTouchMove = useCallback<
-    NonNullable<MessagesTimelineProps["onMessagesTouchMove"]>
-  >(
-    (event) => {
-      suppressTailExpansionScroll();
-      if (event.currentTarget instanceof HTMLElement) {
-        revealChatScrollbar(event.currentTarget);
-      }
-      onMessagesTouchMove?.(event);
-    },
-    [onMessagesTouchMove, revealChatScrollbar, suppressTailExpansionScroll],
-  );
-  const handleMessagesTouchStart = useCallback<
-    NonNullable<MessagesTimelineProps["onMessagesTouchStart"]>
-  >(
-    (event) => {
-      clearTailExpansionScrollTimers();
-      onMessagesTouchStart?.(event);
-    },
-    [clearTailExpansionScrollTimers, onMessagesTouchStart],
-  );
-  const handleMessagesWheel = useCallback<NonNullable<MessagesTimelineProps["onMessagesWheel"]>>(
-    (event) => {
-      suppressTailExpansionScroll();
-      if (event.currentTarget instanceof HTMLElement) {
-        revealChatScrollbar(event.currentTarget);
-      }
-      onMessagesWheel?.(event);
-    },
-    [onMessagesWheel, revealChatScrollbar, suppressTailExpansionScroll],
-  );
-  const handleEmbeddedScrollIntent = useCallback(
-    (upward: boolean) => {
-      suppressTailExpansionScroll();
-      onEmbeddedScrollIntent?.(upward);
-    },
-    [onEmbeddedScrollIntent, suppressTailExpansionScroll],
-  );
+  const hasRenderableTranscriptContent =
+    hasMessages || rows.length > 0 || canRenderForkSourceDivider;
+  const hasScrollContainer = hasRenderableTranscriptContent || isWorking;
+  const {
+    scrollTailExpansionToEnd,
+    handleListScroll,
+    handleMessagesPointerCancel,
+    handleMessagesPointerDown,
+    handleMessagesTouchMove,
+    handleMessagesTouchStart,
+    handleMessagesWheel,
+    handleEmbeddedScrollIntent,
+    handleViewableItemsChanged,
+  } = useMessagesTimelineScroll({
+    resolvedListRef,
+    timelineRootRef,
+    structuralRows,
+    rowsLength: rows.length,
+    reading,
+    readingIndex,
+    hasScrollContainer,
+    onIsAtEndChange,
+    onTrailHighlightsChange,
+    onMessagesScroll,
+    onMessagesPointerCancel,
+    onMessagesPointerDown,
+    onMessagesTouchMove,
+    onMessagesTouchStart,
+    onMessagesWheel,
+    onEmbeddedScrollIntent,
+  });
   const inlineVisualActions = useMemo(
     () => ({ cwd: markdownCwd, onSendChoice: onSendVisualChoice }),
     [markdownCwd, onSendVisualChoice],
@@ -1410,36 +735,6 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     () => createInlineVisualEmbedResolverCache(inlineVisualOwners, renderInlineVisual),
     [inlineVisualOwners, renderInlineVisual],
   );
-  const handleViewableItemsChanged = useCallback<
-    NonNullable<ComponentProps<typeof LegendList>["onViewableItemsChanged"]>
-  >(
-    ({ viewableItems }) => {
-      let topIndex = Number.POSITIVE_INFINITY;
-      let bottomIndex = Number.NEGATIVE_INFINITY;
-      for (const token of viewableItems) {
-        if (token.isViewable) {
-          topIndex = Math.min(topIndex, token.index);
-          bottomIndex = Math.max(bottomIndex, token.index);
-        }
-      }
-      emitTrailHighlightsForViewport(topIndex, bottomIndex);
-    },
-    [emitTrailHighlightsForViewport],
-  );
-  useEffect(() => {
-    if (!onTrailHighlightsChange) {
-      return;
-    }
-    const frameId = window.requestAnimationFrame(() => {
-      const state = readLegendListState(resolvedListRef);
-      if (state) {
-        emitTrailHighlightsForViewport(state.start, state.end);
-      }
-    });
-    return () => {
-      window.cancelAnimationFrame(frameId);
-    };
-  }, [emitTrailHighlightsForViewport, onTrailHighlightsChange, resolvedListRef, rows.length]);
   const toggleFileListExpanded = useCallback((turnId: TurnId) => {
     setExpandedFileListByTurnId((current) => ({
       ...current,
@@ -1475,1399 +770,179 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     [cancelUserMessageEdit, onEditUserMessage],
   );
 
-  const renderSettledTurnHeader = (row: Extract<MessagesTimelineRow, { kind: "message" }>) => {
-    const knownAbsoluteFilePaths = knownAbsoluteFilePathsForRow(row);
-    const collapsedTurnItems = foldedTurnItems(row.collapsedTurnItems, liveSubagentRunEntryIds);
-    const hasCollapsedWork = collapsedTurnItems.length > 0;
-    const showsHeaderWithoutWork = turnHeaderShowsWithoutWork(row.turnHeader);
-    const isCollapsedWorkExpanded = hasCollapsedWork
-      ? (expandedCollapsedWork[row.message.id] ?? false)
-      : false;
-    const settledCollapseTransition = isCollapsedWorkExpanded
-      ? undefined
-      : settledTurnCollapseTransitions[row.message.id];
-    const renderCollapsedTurnItem = (item: CollapsedTurnItem, keyPrefix: string) => {
-      if (item.kind === "work") {
-        const workRowKey = `${keyPrefix}:work:${row.message.id}:${item.id}`;
-        return (
-          <TimelineWorkEntryRow
-            key={workRowKey}
-            workEntry={item.entry}
-            chatMetaFontSizePx={appTypographyScale.chatMetaPx}
-            textFontSizePx={normalizedChatFontSizePx}
-            density="compact"
-            mutedProse
-            markdownCwd={markdownCwd}
-            threadId={threadId}
-            onImageExpand={onImageExpand}
-            timestampFormat={timestampFormat}
-            {...(onOpenAgentActivity ? { onOpenAgentActivity } : {})}
-            {...(onOpenAutomation ? { onOpenAutomation } : {})}
-            {...(computerControlEnabled !== undefined ? { computerControlEnabled } : {})}
-            {...(onEnableComputerControl ? { onEnableComputerControl } : {})}
-          />
-        );
-      }
-      return (
-        <div
-          key={`${keyPrefix}:narration:${row.message.id}:${item.id}`}
-          className={cn("first:pt-0.5", MUTED_LABEL_TEXT_CLASS_NAME)}
-          data-chat-find-narration-id={item.message.id}
-          data-chat-find-document-id={item.message.id}
-        >
-          <ChatMarkdown
-            text={item.message.text}
-            cwd={markdownCwd}
-            threadId={threadId}
-            imageAttachments={item.message.attachments}
-            previewVideoLinks
-            directionMode="auto-blocks"
-            isStreaming={false}
-            style={{ ...chatTypographyStyle, color: MUTED_LABEL_TEXT_COLOR }}
-            shareParse
-            onImageExpand={onImageExpand}
-            knownAbsoluteFilePaths={knownAbsoluteFilePaths}
-            {...threadFindMarkdownProps(findHighlight, item.message.id)}
-          />
-        </div>
-      );
-    };
-    const renderCollapsedTurnLine = (line: CollapsedTurnLine, keyPrefix: string) => {
-      if (line.kind === "item") return renderCollapsedTurnItem(line.item, keyPrefix);
-      const summaryOverrideKey = `turn:${row.message.id}:${line.id}`;
-      return (
-        <ToolCallGroupSummaryRow
-          key={`${keyPrefix}:tool-group:${row.message.id}:${line.id}`}
-          summary={line.summary}
-          open={toolGroupSummaryOverrides[summaryOverrideKey] ?? false}
-          onToggle={(open) => setToolGroupSummaryOpen(summaryOverrideKey, open)}
-          fontSizePx={normalizedChatFontSizePx}
-          renderChildren={() => (
-            <div className={WORK_ROW_DISCLOSED_CLASS_NAME}>
-              {line.entries.map((entry) =>
-                renderCollapsedTurnItem({ kind: "work", id: entry.id, entry }, keyPrefix),
-              )}
-            </div>
-          )}
-        />
-      );
-    };
-    return (
-      <>
-        {settledCollapseTransition && (
-          <div
-            aria-hidden="true"
-            inert
-            className="pointer-events-none mb-3 select-none"
-            data-settled-turn-collapse-transition="true"
-          >
-            <DisclosureRegion
-              open={settledCollapseTransition.open}
-              contentClassName={cn(WORK_ROW_STACK_CLASS_NAME, "pb-2.5")}
-            >
-              {collapsedTurnLines(settledCollapseTransition.items, t).map((line) =>
-                renderCollapsedTurnLine(line, "settling-turn-close"),
-              )}
-            </DisclosureRegion>
-          </div>
-        )}
-        {row.turnHeader && (hasCollapsedWork || showsHeaderWithoutWork) && !conversationOnly && (
-          <div className="mb-3">
-            {hasCollapsedWork ? (
-              <Collapsible
-                className="group/collapsed-work"
-                open={isCollapsedWorkExpanded}
-                onOpenChange={(open) => {
-                  setCollapsedWorkExpanded(row.message.id, open);
-                }}
-              >
-                <TurnHeaderLine
-                  kind="settled"
-                  header={row.turnHeader}
-                  fontSize={chatTypographyStyle.fontSize}
-                  disclosure={{
-                    open: isCollapsedWorkExpanded,
-                    renderTrigger: (content) => (
-                      <CollapsibleTrigger
-                        // ChatView's click anchor keeps this trigger's screen position while the height animates, so opening must not tail-scroll.
-                        className="inline-flex min-w-0 items-center text-left transition-colors duration-200 hover:text-foreground"
-                      >
-                        {content}
-                      </CollapsibleTrigger>
-                    ),
-                  }}
-                />
-                <CollapsiblePanel>
-                  <div
-                    className={disclosureContentClassName(
-                      isCollapsedWorkExpanded,
-                      cn(WORK_ROW_STACK_CLASS_NAME, "mb-2.5"),
-                    )}
-                  >
-                    {collapsedTurnLines(collapsedTurnItems, t).map((line) =>
-                      renderCollapsedTurnLine(line, "collapsed-panel"),
-                    )}
-                  </div>
-                </CollapsiblePanel>
-                {row.turnHeader.resumedBy?.length ? null : (
-                  <div className="h-px w-full bg-border" />
-                )}
-              </Collapsible>
-            ) : showsHeaderWithoutWork ? (
-              <TurnHeaderLine
-                kind="settled"
-                header={row.turnHeader}
-                fontSize={chatTypographyStyle.fontSize}
-              />
-            ) : null}
-          </div>
-        )}
-      </>
-    );
-  };
+  const rowRenderContext = useMemo<MessagesTimelineRowRenderContext>(
+    () => ({
+      activeTurnInProgress,
+      appTypographyScale,
+      canPinMessage,
+      cancelUserMessageEdit,
+      chatMessageFooterStyle,
+      chatTypographyStyle,
+      computerControlEnabled,
+      conversationOnly,
+      crossTaskOrigin,
+      editingUserMessageId,
+      editorKeybindings,
+      enteringMessageRowIds,
+      expandedCollapsedWork,
+      expandedFileListByTurnId,
+      expandedUserMessagesById,
+      expandedWorkGroupsState,
+      findHighlight,
+      firstUserMessageId,
+      forkDividerBeforeRowId,
+      forkSourceDivider,
+      goalAchievementByTurnId,
+      handleEmbeddedScrollIntent,
+      handleToggleWorkGroup,
+      highlightedMessageId,
+      hubWorkItemsByMessageId,
+      ignoreTimelineImageLoad,
+      inlineVisualActions,
+      installedEditors,
+      isRevertingCheckpoint,
+      isWorking,
+      latestEditableUserMessageId,
+      liveSubagentRunEntryIds,
+      liveToolCallClaim,
+      markdownCwd,
+      matesSourceMate,
+      normalizedChatFontSizePx,
+      nowIso,
+      observeTimelineRow,
+      onChangeRecoveryModel,
+      onContinueFailedTurn,
+      onEditUserMessage,
+      onEnableComputerControl,
+      onForkFromMessage,
+      onImageExpand,
+      onOpenAgentActivity,
+      onOpenAutomation,
+      onOpenThread,
+      onOpenTurnDiff,
+      onResolveWorktreeSetup,
+      onRespondToAsyncUserInput,
+      onRevertUserMessage,
+      onTogglePinMessage,
+      onUndoTurnFiles,
+      pinnedMessageIds,
+      recoverableTurnId,
+      resolvedTheme,
+      resolveInlineVisualEmbed,
+      scrollTailExpansionToEnd,
+      setCollapsedWorkExpanded,
+      setToolGroupSummaryOpen,
+      settledTurnCollapseTransitions,
+      startUserMessageEdit,
+      subagentDeliveredMessageIds,
+      subagentThread,
+      submitUserMessageEdit,
+      submittingEditedUserMessageId,
+      tailContentRowId,
+      threadId,
+      timestampFormat,
+      toggleFileListExpanded,
+      toggleUserMessageExpanded,
+      toolGroupSummaryOverrides,
+      turnRecoveryDisabled,
+      userMessageBubbleBorderClass,
+      userMessageTypographyStyle,
+      workingIcon,
+      workingIsThinking,
+      workingIsWaitingOnUser,
+      workingLabel,
+      workspaceRoot,
+      worktreeSetupPendingAction,
+    }),
+    [
+      activeTurnInProgress,
+      appTypographyScale,
+      canPinMessage,
+      cancelUserMessageEdit,
+      chatMessageFooterStyle,
+      chatTypographyStyle,
+      computerControlEnabled,
+      conversationOnly,
+      crossTaskOrigin,
+      editingUserMessageId,
+      editorKeybindings,
+      enteringMessageRowIds,
+      expandedCollapsedWork,
+      expandedFileListByTurnId,
+      expandedUserMessagesById,
+      expandedWorkGroupsState,
+      findHighlight,
+      firstUserMessageId,
+      forkDividerBeforeRowId,
+      forkSourceDivider,
+      goalAchievementByTurnId,
+      handleEmbeddedScrollIntent,
+      handleToggleWorkGroup,
+      highlightedMessageId,
+      hubWorkItemsByMessageId,
+      inlineVisualActions,
+      installedEditors,
+      isRevertingCheckpoint,
+      isWorking,
+      latestEditableUserMessageId,
+      liveSubagentRunEntryIds,
+      liveToolCallClaim,
+      markdownCwd,
+      matesSourceMate,
+      normalizedChatFontSizePx,
+      nowIso,
+      observeTimelineRow,
+      onChangeRecoveryModel,
+      onContinueFailedTurn,
+      onEditUserMessage,
+      onEnableComputerControl,
+      onForkFromMessage,
+      onImageExpand,
+      onOpenAgentActivity,
+      onOpenAutomation,
+      onOpenThread,
+      onOpenTurnDiff,
+      onResolveWorktreeSetup,
+      onRespondToAsyncUserInput,
+      onRevertUserMessage,
+      onTogglePinMessage,
+      onUndoTurnFiles,
+      pinnedMessageIds,
+      recoverableTurnId,
+      resolvedTheme,
+      resolveInlineVisualEmbed,
+      scrollTailExpansionToEnd,
+      setCollapsedWorkExpanded,
+      setToolGroupSummaryOpen,
+      settledTurnCollapseTransitions,
+      startUserMessageEdit,
+      subagentDeliveredMessageIds,
+      subagentThread,
+      submitUserMessageEdit,
+      submittingEditedUserMessageId,
+      tailContentRowId,
+      threadId,
+      timestampFormat,
+      toggleFileListExpanded,
+      toggleUserMessageExpanded,
+      toolGroupSummaryOverrides,
+      turnRecoveryDisabled,
+      userMessageBubbleBorderClass,
+      userMessageTypographyStyle,
+      workingIcon,
+      workingIsThinking,
+      workingIsWaitingOnUser,
+      workingLabel,
+      workspaceRoot,
+      worktreeSetupPendingAction,
+    ],
+  );
 
-  const renderWorkLines = (
-    lines: ReadonlyArray<WorkLine>,
-    options: {
-      summaryKeyPrefix: string;
-      renderEntry: (entry: WorkLogEntry, grouped: boolean) => ReactNode;
-      groupId: string | null;
-      expanded: boolean;
-      overflowLabel: (hiddenCount: number) => string;
-    },
-  ) =>
-    lines.map((line) => {
-      if (line.kind === "entry") return options.renderEntry(line.entry, false);
-      if (line.kind === "group") {
-        const summaryKey = `${options.summaryKeyPrefix}:${line.id}`;
-        return (
-          <ToolCallGroupSummaryRow
-            key={`tool-summary:${summaryKey}`}
-            summary={line.summary}
-            open={toolGroupSummaryOverrides[summaryKey] ?? false}
-            onToggle={(open) => setToolGroupSummaryOpen(summaryKey, open)}
-            fontSizePx={normalizedChatFontSizePx}
-            renderChildren={() => (
-              <div className={WORK_ROW_DISCLOSED_CLASS_NAME}>
-                {line.entries.map((entry) => options.renderEntry(entry, true))}
-              </div>
-            )}
-          />
-        );
-      }
-      const { groupId } = options;
-      if (groupId === null) return null;
-      return (
-        <div key={`work-overflow:${groupId}`} className="py-0.5">
-          <button
-            type="button"
-            className={cn(
-              "leading-5 transition-colors duration-150 hover:text-foreground",
-              MUTED_LABEL_TEXT_CLASS_NAME,
-            )}
-            style={{ fontSize: `${normalizedChatFontSizePx}px` }}
-            onClick={() => handleToggleWorkGroup(groupId)}
-          >
-            {options.expanded
-              ? t("workspace:timeline_showLess")
-              : options.overflowLabel(line.hiddenCount)}
-          </button>
-        </div>
-      );
-    });
-
-  const renderQooqiThreadCreation = (creation: NonNullable<WorkLogEntry["qooqiThreadCreation"]>) =>
-    conversationOnly ? (
-      <p key={creation.operationId} className="mt-2 flex flex-wrap gap-x-2 gap-y-1 text-ui">
-        {creation.threads.map((thread) => (
-          <button
-            key={thread.threadId}
-            type="button"
-            className="text-foreground underline decoration-foreground/30 underline-offset-2 hover:decoration-foreground/70"
-            onClick={() => onOpenThread?.(ThreadId.makeUnsafe(thread.threadId))}
-          >
-            {thread.title}
-          </button>
-        ))}
-      </p>
-    ) : (
-      <div key={creation.operationId} className="mt-2 mb-4">
-        <QooqiThreadCreationCard
-          creation={creation}
-          {...(onOpenThread
-            ? {
-                onOpenThread: (createdThreadId) =>
-                  onOpenThread(ThreadId.makeUnsafe(createdThreadId)),
-              }
-            : {})}
-        />
-      </div>
-    );
-
-  const renderRowContent = (row: MessagesTimelineRow) => (
-    <div
-      ref={observeTimelineRow}
-      className={cn(
-        CHAT_COLUMN_FRAME_CLASS_NAME,
-        "px-1 transition-colors duration-500",
-        row.kind === "working"
-          ? "pb-1"
-          : isWorkRowYieldedToLiveToolCall(row, liveToolCallClaim)
-            ? null
-            : row.kind === "message" &&
-                row.message.role === "assistant" &&
-                row.assistantTurnInProgress &&
-                row.id === tailContentRowId
-              ? "pb-3"
-              : row.kind === "work" || row.kind === "message-segment"
-                ? "pb-3.5"
-                : row.kind === "working-header" ||
-                    (row.kind === "message" && row.message.role === "assistant") ||
-                    row.kind === "inline-visual"
-                  ? "pb-2"
-                  : "pb-4",
-        row.kind === "message" && row.message.role === "assistant" ? "group/assistant" : null,
-        (row.kind === "message" || row.kind === "message-segment") &&
-          row.message.id === highlightedMessageId
-          ? "rounded-xl bg-[var(--color-background-elevated-secondary)]"
-          : null,
-        enteringMessageRowIds.has(row.id) ? "chat-message-send-enter" : null,
-      )}
-      data-timeline-row-kind={row.kind}
-      data-message-id={
-        row.kind === "message" || row.kind === "message-segment" ? row.message.id : undefined
-      }
-      data-message-role={
-        row.kind === "message" || row.kind === "message-segment" ? row.message.role : undefined
-      }
-    >
-      {forkDividerBeforeRowId === row.id ? forkSourceDivider : null}
-      {row.kind === "work" &&
-        row.groupedEntries.map((entry) =>
-          entry.turnFailure?.usageLimit ? (
-            <div key={entry.id} data-turn-failure={entry.turnId ?? entry.id}>
-              <UsageLimitPauseDivider
-                provider={entry.turnFailure.provider}
-                createdAt={entry.createdAt}
-                cause={entry.turnFailure.cause}
-                timestampFormat={timestampFormat}
-                onContinue={
-                  entry.turnId && entry.turnId === recoverableTurnId && onContinueFailedTurn
-                    ? () => {
-                        void onContinueFailedTurn(entry.turnId!);
-                      }
-                    : undefined
-                }
-                continueDisabled={turnRecoveryDisabled ?? false}
-              />
-            </div>
-          ) : entry.turnFailure?.loginExpired ? (
-            <div key={entry.id} data-turn-failure={entry.turnId ?? entry.id}>
-              <ClaudeLoginExpiredDivider
-                threadId={threadId ? ThreadId.makeUnsafe(threadId) : null}
-                onContinue={
-                  entry.turnId && entry.turnId === recoverableTurnId && onContinueFailedTurn
-                    ? () => {
-                        void onContinueFailedTurn(entry.turnId!);
-                      }
-                    : undefined
-                }
-                continueDisabled={turnRecoveryDisabled ?? false}
-              />
-            </div>
-          ) : entry.turnFailure ? (
-            <div key={entry.id} data-turn-failure={entry.turnId ?? entry.id}>
-              <ThreadErrorBanner
-                title={entry.label}
-                error={entry.turnFailure.message}
-                {...(entry.turnId && entry.turnId === recoverableTurnId && onContinueFailedTurn
-                  ? {
-                      onContinue: () => {
-                        void onContinueFailedTurn(entry.turnId!);
-                      },
-                      ...(onChangeRecoveryModel ? { onChangeModel: onChangeRecoveryModel } : {}),
-                    }
-                  : {})}
-                recoveryDisabled={turnRecoveryDisabled ?? false}
-              />
-            </div>
-          ) : null,
-        )}
-      {row.kind === "work" &&
-        row.groupedEntries.map((workEntry) =>
-          workEntry.providerHandoff ? (
-            <ProviderHandoffDivider
-              key={`provider-handoff:${workEntry.id}`}
-              info={workEntry.providerHandoff}
-            />
-          ) : null,
-        )}
-      {row.kind === "work" &&
-        !conversationOnly &&
-        (() => {
-          const groupId = row.id;
-          const groupedEntries = withoutLiveToolCallRun(
-            standaloneWorkGroupListEntries(row.groupedEntries),
-            groupId === liveToolCallGroupId ? liveToolCallChunkId : null,
-            liveToolCallEntryOnly,
-          );
-          if (groupedEntries.length === 0) {
-            return null;
-          }
-          const renderEntryRow = (workEntry: WorkLogEntry) => (
-            <TimelineWorkEntryRow
-              key={`work-row:${workEntry.id}`}
-              workEntry={workEntry}
-              chatMetaFontSizePx={appTypographyScale.chatMetaPx}
-              textFontSizePx={normalizedChatFontSizePx}
-              density="compact"
-              markdownCwd={markdownCwd}
-              threadId={threadId}
-              onImageExpand={onImageExpand}
-              timestampFormat={timestampFormat}
-              {...(onOpenAgentActivity ? { onOpenAgentActivity } : {})}
-              {...(onOpenAutomation ? { onOpenAutomation } : {})}
-              {...(computerControlEnabled !== undefined ? { computerControlEnabled } : {})}
-              {...(onEnableComputerControl ? { onEnableComputerControl } : {})}
-            />
-          );
-          const isExpanded = expandedWorkGroupsState[groupId] ?? false;
-          return (
-            <div className={WORK_ROW_STACK_CLASS_NAME}>
-              {renderWorkLines(standaloneWorkLines(groupedEntries, isExpanded), {
-                summaryKeyPrefix: groupId,
-                renderEntry: renderEntryRow,
-                groupId,
-                expanded: isExpanded,
-                overflowLabel: (hiddenCount) => t("chat:showMore", { value0: hiddenCount }),
-              })}
-            </div>
-          );
-        })()}
-      {row.kind === "work" &&
-        qooqiThreadCreationsOf(row.groupedEntries).map(renderQooqiThreadCreation)}
-
-      {row.kind === "work" &&
-        conversationOnly &&
-        (() => {
-          const matesNotices = row.groupedEntries.flatMap((workEntry) =>
-            workEntry.matesNotice ? [{ entry: workEntry, notice: workEntry.matesNotice }] : [],
-          );
-          if (matesNotices.length === 0) {
-            return null;
-          }
-          return (
-            <div className="chat-message-segment flex w-full flex-col items-start gap-1.5 pl-[2px] pr-[2px]">
-              <Suspense fallback={null}>
-                {matesNotices.map(({ entry, notice }) => (
-                  <LazyMatesNoticeRow
-                    key={`mates:${entry.id}`}
-                    entryId={entry.id}
-                    notice={notice}
-                    threadId={threadId ? ThreadId.makeUnsafe(threadId) : null}
-                  />
-                ))}
-              </Suspense>
-            </div>
-          );
-        })()}
-
-      {row.kind === "work" &&
-        conversationOnly &&
-        (() => {
-          const notices = row.groupedEntries.flatMap((workEntry) =>
-            workEntry.qooqiWorkerNotice
-              ? [{ entry: workEntry, notice: workEntry.qooqiWorkerNotice }]
-              : [],
-          );
-          if (notices.length === 0) {
-            return null;
-          }
-          return (
-            <div className="chat-message-segment flex w-full flex-col items-start gap-1.5">
-              {notices.map(({ entry, notice }) => (
-                <WorkerMonitorNoticePill
-                  key={`worker-monitor:${entry.id}`}
-                  entry={entry}
-                  notice={notice}
-                  {...(onOpenThread ? { onOpenThread } : {})}
-                />
-              ))}
-            </div>
-          );
-        })()}
-
-      {row.kind === "message-segment" &&
-        (() => {
-          const segmentText =
-            row.message.textSegments?.[row.segmentIndex]?.text ?? row.message.text;
-          if (segmentText.trim().length === 0) {
-            return null;
-          }
-          return (
-            <div
-              className="chat-message-segment flex flex-col gap-1.5"
-              data-chat-find-document-id={row.message.id}
-              data-chat-find-segment-index={row.segmentIndex}
-            >
-              <InlineVisualEmbedContext.Provider value={resolveInlineVisualEmbed(row.message.id)}>
-                <ChatMarkdown
-                  text={segmentText}
-                  cwd={markdownCwd}
-                  threadId={threadId}
-                  imageAttachments={row.message.attachments}
-                  previewVideoLinks
-                  directionMode="auto-blocks"
-                  isStreaming={false}
-                  style={chatTypographyStyle}
-                  shareParse
-                  onImageExpand={onImageExpand}
-                  {...threadFindMarkdownProps(findHighlight, row.message.id, row.segmentIndex)}
-                />
-              </InlineVisualEmbedContext.Provider>
-            </div>
-          );
-        })()}
-      {row.kind === "message" &&
-        row.message.role === "user" &&
-        (() => {
-          if (row.message.id.startsWith(MATE_DELEGATION_MESSAGE_PREFIX)) {
-            return (
-              <Suspense fallback={null}>
-                <LazyMatesMessageFromRow messageId={row.message.id} />
-              </Suspense>
-            );
-          }
-          const userImages = (row.message.attachments ?? []).filter(
-            (
-              attachment,
-            ): attachment is Extract<
-              NonNullable<TimelineMessage["attachments"]>[number],
-              { type: "image" }
-            > => attachment.type === "image",
-          );
-          const assistantSelections = (row.message.attachments ?? []).filter(
-            (
-              attachment,
-            ): attachment is Extract<
-              NonNullable<TimelineMessage["attachments"]>[number],
-              { type: "assistant-selection" }
-            > => attachment.type === "assistant-selection",
-          );
-          const userFiles = (row.message.attachments ?? []).filter(
-            (
-              attachment,
-            ): attachment is Extract<
-              NonNullable<TimelineMessage["attachments"]>[number],
-              { type: "file" }
-            > => attachment.type === "file",
-          );
-          const displayedUserMessage = deriveDisplayedUserMessageState(row.message.text, {
-            hideImageOnlyBootstrapPrompt:
-              userImages.length > 0 || userFiles.length > 0 || assistantSelections.length > 0,
-            messageId: row.message.id,
-          });
-          const renderedAssistantSelections =
-            assistantSelections.length > 0
-              ? assistantSelections
-              : displayedUserMessage.assistantSelections.map((selection, index) => ({
-                  type: "assistant-selection" as const,
-                  id: `fallback-selection-${row.message.id}-${index}`,
-                  assistantMessageId: selection.assistantMessageId,
-                  text: selection.text,
-                }));
-          const terminalContexts = displayedUserMessage.contexts;
-          const renderedFileComments = displayedUserMessage.fileComments;
-          const renderedPastedTexts = displayedUserMessage.pastedTexts;
-          const renderedPullRequestContexts = displayedUserMessage.pullRequestContexts;
-          const renderedBrowserAnnotations = displayedUserMessage.browserAnnotations;
-          const userMessageText = displayedUserMessage.visibleText;
-          const messageWorkItems = hubWorkItemsByMessageId?.get(row.message.id);
-          const userMessageExpanded = expandedUserMessagesById[row.message.id] ?? false;
-          const showUserText = userMessageText.trim().length > 0 || terminalContexts.length > 0;
-          const canRevertAgentWork = typeof row.revertTurnCount === "number";
-          const isEditingThisMessage = editingUserMessageId === row.message.id;
-          const isSubmittingThisEdit = submittingEditedUserMessageId === row.message.id;
-          const showEditUserMessage =
-            Boolean(onEditUserMessage) &&
-            row.message.id === latestEditableUserMessageId &&
-            (displayedUserMessage.copyText.trim().length > 0 ||
-              renderedBrowserAnnotations.length > 0);
-          const hasLeadingMedia = hasLeadingUserMedia({
-            imageCount: userImages.length,
-            fileCount: userFiles.length,
-            assistantSelectionCount: renderedAssistantSelections.length,
-            browserAnnotationCount: renderedBrowserAnnotations.length,
-            fileCommentCount: renderedFileComments.length,
-            pastedTextCount: renderedPastedTexts.length,
-            pullRequestContextCount: renderedPullRequestContexts.length,
-          });
-          const isTailContentRow = row.id === tailContentRowId;
-          const showCrossTaskOrigin =
-            crossTaskOrigin !== null && row.message.id === firstUserMessageId;
-          const matesHubBrief =
-            showCrossTaskOrigin && matesSourceMate
-              ? hubWorkBriefFromPrompt(row.message.text)
-              : null;
-          if (matesSourceMate && matesHubBrief !== null) {
-            return (
-              <Suspense fallback={null}>
-                <LazyMatesHubBriefRow
-                  mate={matesSourceMate}
-                  brief={matesHubBrief}
-                  sentAt={row.message.createdAt}
-                  threadId={threadId ? ThreadId.makeUnsafe(threadId) : null}
-                />
-              </Suspense>
-            );
-          }
-          if (subagentThread && row.message.dispatchOrigin === "agent") {
-            return (
-              <SubagentBriefCard
-                parentTitle={subagentThread.parentTitle}
-                text={userMessageText}
-                timestamp={formatDayAwareTimestamp(
-                  row.message.createdAt,
-                  timestampFormat,
-                  undefined,
-                  formatLocale,
-                )}
-                markdownCwd={markdownCwd}
-                textStyle={chatTypographyStyle}
-              />
-            );
-          }
-          return (
-            <div className="flex w-full flex-col gap-3">
-              {showCrossTaskOrigin ? (
-                <CrossTaskOriginLabel
-                  origin={crossTaskOrigin}
-                  {...(onOpenThread ? { onOpenSourceThread: onOpenThread } : {})}
-                />
-              ) : null}
-              <div className="flex w-full justify-end">
-                <div
-                  className={cn(
-                    "group flex flex-col items-end gap-px",
-                    isEditingThisMessage ? "w-full max-w-full" : "max-w-[80%]",
-                  )}
-                >
-                  {showCrossTaskOrigin ? null : (
-                    <UserDispatchModeChip
-                      dispatchMode={row.message.dispatchMode}
-                      dispatchOrigin={row.message.dispatchOrigin}
-                      hasLeadingMedia={hasLeadingMedia}
-                    />
-                  )}
-                  {renderedAssistantSelections.length > 0 && (
-                    <div className="mb-1 flex max-w-[240px] flex-wrap justify-end gap-1.5 self-end">
-                      <AssistantSelectionsSummaryChip selections={renderedAssistantSelections} />
-                    </div>
-                  )}
-                  {renderedBrowserAnnotations.length > 0 && (
-                    <div className="mb-1 flex w-full max-w-[28rem] justify-end self-end">
-                      <BrowserAnnotationStrip
-                        annotations={renderedBrowserAnnotations}
-                        className="justify-end"
-                      />
-                    </div>
-                  )}
-                  {renderedFileComments.length > 0 && (
-                    <div className="mb-1 flex max-w-[240px] flex-wrap justify-end gap-1.5 self-end">
-                      <FileCommentsSummaryChip comments={renderedFileComments} />
-                    </div>
-                  )}
-                  {renderedPastedTexts.length > 0 && (
-                    <div className="mb-1 flex max-w-full flex-col items-end gap-1.5 self-end">
-                      {renderedPastedTexts.map((pasted) => (
-                        <UserMessagePastedTextCard
-                          key={pasted.index}
-                          text={pasted.text}
-                          metrics={{ lineCount: pasted.lineCount, charCount: pasted.charCount }}
-                        />
-                      ))}
-                    </div>
-                  )}
-                  {renderedPullRequestContexts.length > 0 && (
-                    <div className="mb-1 flex max-w-full flex-col items-end gap-1.5 self-end">
-                      {renderedPullRequestContexts.map((context) => (
-                        <UserMessagePullRequestContextCard
-                          key={context.index}
-                          scope={context.scope}
-                          itemKind={context.itemKind}
-                          title={context.title}
-                          subtitle={context.subtitle}
-                          text={context.text}
-                        />
-                      ))}
-                    </div>
-                  )}
-                  {userFiles.length > 0 && (
-                    <div className="mb-1 flex max-w-[280px] flex-wrap justify-end gap-1.5 self-end">
-                      {userFiles.map((file) => (
-                        <FileAttachmentChip key={file.id} file={file} />
-                      ))}
-                    </div>
-                  )}
-                  {userImages.length > 0 && (
-                    <div
-                      className={cn(
-                        "flex max-w-[240px] flex-wrap justify-end gap-2 self-end",
-                        showUserText && "mb-1",
-                      )}
-                    >
-                      {userImages.map((image) => (
-                        <UserImageAttachmentThumbnail
-                          key={image.id}
-                          image={image}
-                          userImages={userImages}
-                          onImageExpand={onImageExpand}
-                          onTimelineImageLoad={
-                            isTailContentRow ? scrollTailExpansionToEnd : ignoreTimelineImageLoad
-                          }
-                          resolvedTheme={resolvedTheme}
-                        />
-                      ))}
-                    </div>
-                  )}
-                  {isEditingThisMessage ? (
-                    <UserMessageEditForm
-                      key={row.message.id}
-                      initialValue={displayedUserMessage.copyText}
-                      disabled={isSubmittingThisEdit || isRevertingCheckpoint}
-                      allowEmpty={renderedBrowserAnnotations.length > 0}
-                      chatTypographyStyle={userMessageTypographyStyle}
-                      borderClassName={userMessageBubbleBorderClass}
-                      onCancel={cancelUserMessageEdit}
-                      onSubmit={(text) =>
-                        void submitUserMessageEdit(
-                          row.message.id,
-                          text,
-                          renderedBrowserAnnotations.length > 0,
-                        )
-                      }
-                    />
-                  ) : showUserText ? (
-                    <UserMessageCollapsibleText
-                      bubble={{
-                        className: cn(
-                          "w-max max-w-full min-w-0 self-end",
-                          USER_MESSAGE_BUBBLE_BACKGROUND_CLASS_NAME,
-                          userMessageBubbleBorderClass,
-                          USER_MESSAGE_BUBBLE_SHELL_CHROME_CLASS_NAME,
-                        ),
-                        findDocumentId: row.message.id,
-                      }}
-                      text={userMessageText}
-                      expanded={userMessageExpanded}
-                      lineHeightPx={getChatTranscriptUserMessageLineHeightPx(
-                        normalizedChatFontSizePx,
-                      )}
-                      toggleStyle={{ fontSize: `${normalizedChatFontSizePx}px` }}
-                      onToggle={() => {
-                        setExpandedUserMessagesById((previous) => ({
-                          ...previous,
-                          [row.message.id]: !(previous[row.message.id] ?? false),
-                        }));
-                      }}
-                    >
-                      <UserMessageBody
-                        text={userMessageText}
-                        mentionReferences={row.message.mentions ?? []}
-                        terminalContexts={terminalContexts}
-                        chatTypographyStyle={userMessageTypographyStyle}
-                        resolvedTheme={resolvedTheme}
-                        markdownCwd={markdownCwd}
-                        {...threadFindMarkdownProps(findHighlight, row.message.id)}
-                      />
-                    </UserMessageCollapsibleText>
-                  ) : null}
-                  {!isEditingThisMessage && (
-                    <div
-                      className="flex items-center justify-end gap-2 pr-0.5 font-system-ui font-normal text-[var(--color-text-foreground-tertiary)]"
-                      style={chatMessageFooterStyle}
-                    >
-                      <p className={cn("tabular-nums", MESSAGE_HOVER_REVEAL_CLASS_NAME)}>
-                        {formatDayAwareTimestamp(
-                          row.message.createdAt,
-                          timestampFormat,
-                          undefined,
-                          formatLocale,
-                        )}
-                      </p>
-                      <div className="flex items-center gap-2">
-                        {displayedUserMessage.copyText && (
-                          <MessageCopyButton
-                            text={displayedUserMessage.copyText}
-                            className={MESSAGE_HOVER_REVEAL_CLASS_NAME}
-                          />
-                        )}
-                        {showEditUserMessage && (
-                          <MessageActionButton
-                            label={t("chat:timeline_editMessage")}
-                            tooltip={t("chat:timeline_editAndResend")}
-                            disabled={isRevertingCheckpoint}
-                            className={cn(
-                              MESSAGE_HOVER_REVEAL_CLASS_NAME,
-                              "disabled:text-[var(--color-text-foreground-tertiary)]",
-                            )}
-                            onClick={() => startUserMessageEdit(row.message.id)}
-                          >
-                            <PencilIcon className={MESSAGE_ACTION_ICON_CLASS_NAME} />
-                          </MessageActionButton>
-                        )}
-                        {canRevertAgentWork ? (
-                          <MessageActionButton
-                            label={t("chat:timeline_revertToThisMessage")}
-                            tooltip={t("chat:timeline_revertToThisMessage")}
-                            disabled={isRevertingCheckpoint || isWorking}
-                            className={cn(
-                              MESSAGE_HOVER_REVEAL_CLASS_NAME,
-                              "disabled:text-[var(--color-text-foreground-tertiary)]",
-                            )}
-                            onClick={() => onRevertUserMessage(row.message.id)}
-                          >
-                            <Undo2Icon className={MESSAGE_ACTION_ICON_CLASS_NAME} />
-                          </MessageActionButton>
-                        ) : null}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-              {messageWorkItems?.length ? (
-                <HubWorkItemCards items={messageWorkItems} onOpenThread={onOpenThread} />
-              ) : null}
-            </div>
-          );
-        })()}
-
-      {row.kind === "message" &&
-        row.message.role === "user" &&
-        row.turnHeader &&
-        row.turnHeader.outcome !== "completed" &&
-        !conversationOnly && (
-          <div className="pt-2">
-            <TurnHeaderLine
-              kind="settled"
-              header={row.turnHeader}
-              fontSize={chatTypographyStyle.fontSize}
-            />
-          </div>
-        )}
-
-      {row.kind === "message" &&
-        row.message.role === "assistant" &&
-        (() => {
-          const messageText = resolveAssistantMessageDisplayText(row);
-          const withoutLiveCall = (entries: WorkLogEntry[], workGroupId: string | null) =>
-            withoutLiveToolCallRun(
-              entries,
-              workGroupId !== null && workGroupId === liveToolCallGroupId
-                ? liveToolCallChunkId
-                : null,
-              liveToolCallEntryOnly,
-            );
-          const leadingWorkGroupId = row.leadingWorkGroupId ?? null;
-          const inlineWorkGroupId = row.inlineWorkGroupId ?? null;
-          const leadingWorkEntries = withoutLiveCall(
-            row.leadingWorkEntries ?? [],
-            leadingWorkGroupId,
-          );
-          const inlineWorkEntries = withoutLiveCall(row.inlineWorkEntries ?? [], inlineWorkGroupId);
-          const responseContinues = row.assistantResponseContinues === true;
-          const responseActionClassName = responseContinues
-            ? MESSAGE_HOVER_REVEAL_CLASS_NAME
-            : undefined;
-          const assistantCopyState = resolveAssistantMessageCopyState({
-            text: row.assistantReplyCopyText ?? row.message.text ?? null,
-            showCopyButton: row.showAssistantCopyButton,
-            streaming: row.assistantCopyStreaming,
-          });
-          const messagePinned = pinnedMessageIds?.has(row.message.id) ?? false;
-          const messageCanPin = canPinMessage?.(row.message.id) ?? true;
-          const showPinToggle =
-            messageCanPin &&
-            Boolean(onTogglePinMessage) &&
-            (assistantCopyState.visible || messagePinned);
-          const showForkAction =
-            messageCanPin && Boolean(onForkFromMessage) && assistantCopyState.visible;
-          const turnSummary = row.assistantTurnDiffSummary;
-          const fileDiffStatByPath = fileDiffStatByPathForTurnSummary(turnSummary);
-          const inlineEditedFilesFromTurnSummary =
-            (hasGenericFileChangeEntry(leadingWorkEntries) ||
-              hasGenericFileChangeEntry(inlineWorkEntries)) &&
-            (turnSummary?.files.length ?? 0) > 0
-              ? turnSummary!.files
-              : [];
-          const isTerminalAssistantMessage =
-            row.showAssistantCopyButton && !row.assistantTurnInProgress;
-          const goalAchievement =
-            isTerminalAssistantMessage && row.message.turnId
-              ? (goalAchievementByTurnId.get(row.message.turnId) ?? null)
-              : null;
-          const showDeliveredNote =
-            isTerminalAssistantMessage && subagentDeliveredMessageIds.has(row.message.id);
-          const assistantMeta = [
-            isTerminalAssistantMessage && !responseContinues
-              ? formatDayAwareTimestamp(
-                  row.message.createdAt,
-                  timestampFormat,
-                  undefined,
-                  formatLocale,
-                )
-              : null,
-          ]
-            .filter((value): value is string => Boolean(value))
-            .join(" • ");
-          const allTurnWorkEntries = [
-            ...(row.leadingWorkEntries ?? []),
-            ...(row.inlineWorkEntries ?? []),
-            ...(row.collapsedTurnItems ?? []).flatMap((item) =>
-              item.kind === "work" ? [item.entry] : [],
-            ),
-          ];
-          const knownAbsoluteFilePaths = knownAbsoluteFilePathsForRow(row);
-          const qooqiThreadCreationRecaps = qooqiThreadCreationsOf(allTurnWorkEntries);
-          const canvasTurnRecaps = [
-            ...new Map(
-              allTurnWorkEntries.flatMap((entry) =>
-                entry.canvasTurn ? [[entry.canvasTurn.workId, entry.canvasTurn] as const] : [],
-              ),
-            ).values(),
-          ];
-          const pinnedSubagentEntries = (row.collapsedTurnItems ?? []).flatMap((item) =>
-            item.kind === "work" && isPinnedSubagentRunEntry(item.entry, liveSubagentRunEntryIds)
-              ? [item.entry]
-              : [],
-          );
-          const collapsedComputerActionEntries = [
-            ...new Map(
-              (row.collapsedTurnItems ?? []).flatMap((item) =>
-                item.kind === "work" &&
-                (item.entry.computerSetupRequired || item.entry.computerControlDenied)
-                  ? [[item.entry.computerSetupRequired ? "setup" : "denied", item.entry] as const]
-                  : [],
-              ),
-            ).values(),
-          ];
-          const hasCollapsedWork =
-            foldedTurnItems(row.collapsedTurnItems, liveSubagentRunEntryIds).length > 0;
-          const renderInlineWork = (
-            entries: WorkLogEntry[],
-            workGroupId: string | null,
-            placement: "leading" | "inline",
-          ) => {
-            const renderInlineToolRow = (workEntry: WorkLogEntry, grouped: boolean) => (
-              <TimelineWorkEntryRow
-                key={`${placement}-tool-row:${row.message.id}:${workEntry.id}`}
-                workEntry={workEntry}
-                chatMetaFontSizePx={appTypographyScale.chatMetaPx}
-                textFontSizePx={normalizedChatFontSizePx}
-                density="compact"
-                markdownCwd={markdownCwd}
-                threadId={threadId}
-                onImageExpand={onImageExpand}
-                timestampFormat={timestampFormat}
-                {...(onOpenAgentActivity ? { onOpenAgentActivity } : {})}
-                {...(onOpenAutomation ? { onOpenAutomation } : {})}
-                {...(computerControlEnabled !== undefined ? { computerControlEnabled } : {})}
-                {...(onEnableComputerControl ? { onEnableComputerControl } : {})}
-                {...(grouped || workEntry.tone === "tool"
-                  ? {
-                      fileDiffStatByPath,
-                      onOpenTurnDiff,
-                      ...(turnSummary?.turnId ? { turnId: turnSummary.turnId } : {}),
-                    }
-                  : {})}
-              />
-            );
-            const expanded =
-              workGroupId !== null ? (expandedWorkGroupsState[workGroupId] ?? false) : false;
-            const lines = hasCollapsedWork
-              ? []
-              : inlineWorkLines(entries, {
-                  expanded,
-                  keep: activeTurnInProgress ? "last" : "first",
-                });
-            if (lines.length === 0) return null;
-            return (
-              <div
-                className={cn(
-                  WORK_ROW_STACK_CLASS_NAME,
-                  placement === "leading" ? "mb-3.5" : "mt-3.5",
-                )}
-              >
-                {renderWorkLines(lines, {
-                  summaryKeyPrefix: `${placement}:${row.message.id}`,
-                  renderEntry: renderInlineToolRow,
-                  groupId: workGroupId,
-                  expanded,
-                  overflowLabel: (hiddenCount) => t("chat:moreToolCalls", { value0: hiddenCount }),
-                })}
-              </div>
-            );
-          };
-          return (
-            <>
-              {row.turnHeaderRowId === undefined ? renderSettledTurnHeader(row) : null}
-              <div className="group min-w-0 py-0.5">
-                {conversationOnly
-                  ? null
-                  : renderInlineWork(leadingWorkEntries, leadingWorkGroupId, "leading")}
-                {row.message.asyncUserInput ? (
-                  <AsyncUserInputCard
-                    key={row.message.id}
-                    messageId={row.message.id}
-                    input={row.message.asyncUserInput}
-                    onRespond={onRespondToAsyncUserInput}
-                  />
-                ) : messageText !== null ? (
-                  <div
-                    data-assistant-message-id={row.message.id}
-                    data-chat-find-document-id={row.message.id}
-                  >
-                    <InlineVisualEmbedContext.Provider
-                      value={resolveInlineVisualEmbed(row.message.id)}
-                    >
-                      <ChatMarkdown
-                        text={
-                          conversationOnly
-                            ? rewriteThreadIdsAsMarkdownLinks(
-                                messageText,
-                                qooqiThreadCreationRecaps.flatMap((creation) =>
-                                  creation.threads.map((thread) => ({
-                                    id: thread.threadId,
-                                    title: thread.title,
-                                  })),
-                                ),
-                              )
-                            : messageText
-                        }
-                        cwd={markdownCwd}
-                        threadId={threadId}
-                        imageAttachments={row.message.attachments}
-                        previewVideoLinks
-                        directionMode="auto-blocks"
-                        isStreaming={Boolean(row.message.streaming)}
-                        shareParse
-                        style={chatTypographyStyle}
-                        onImageExpand={onImageExpand}
-                        knownAbsoluteFilePaths={knownAbsoluteFilePaths}
-                        {...(conversationOnly && onOpenThread ? { onOpenThread } : {})}
-                        {...threadFindMarkdownProps(findHighlight, row.message.id)}
-                      />
-                    </InlineVisualEmbedContext.Provider>
-                  </div>
-                ) : null}
-                {conversationOnly
-                  ? null
-                  : renderInlineWork(inlineWorkEntries, inlineWorkGroupId, "inline")}
-                {!conversationOnly && inlineEditedFilesFromTurnSummary.length > 0 && (
-                  <div className="mt-2.5 space-y-0.5">
-                    {inlineEditedFilesFromTurnSummary.map((file) => (
-                      <button
-                        key={`inline-summary-edit:${row.message.id}:${file.path}`}
-                        type="button"
-                        className="group/file-row flex w-full max-w-full items-center gap-2 px-0 py-1.5 text-left transition-colors duration-150 focus-visible:outline-none"
-                        title={file.path}
-                        onClick={() => onOpenTurnDiff(turnSummary!.turnId, file.path)}
-                      >
-                        <EditedFileRowContent
-                          filePath={file.path}
-                          additions={file.additions}
-                          deletions={file.deletions}
-                          fontSizePx={normalizedChatFontSizePx}
-                          compact={false}
-                        />
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {collapsedComputerActionEntries.map((workEntry) => (
-                  <div key={`computer-action:${row.message.id}:${workEntry.id}`} className="mt-2">
-                    <TimelineWorkEntryRow
-                      workEntry={workEntry}
-                      chatMetaFontSizePx={appTypographyScale.chatMetaPx}
-                      textFontSizePx={normalizedChatFontSizePx}
-                      density="compact"
-                      markdownCwd={markdownCwd}
-                      threadId={threadId}
-                      onImageExpand={onImageExpand}
-                      timestampFormat={timestampFormat}
-                      {...(computerControlEnabled !== undefined ? { computerControlEnabled } : {})}
-                      {...(onEnableComputerControl ? { onEnableComputerControl } : {})}
-                    />
-                  </div>
-                ))}
-                {qooqiThreadCreationRecaps.map(renderQooqiThreadCreation)}
-                {threadId &&
-                  canvasTurnRecaps.map((canvas) => (
-                    <div key={`canvas:${canvas.workId}`} className="mt-2 mb-4">
-                      <CanvasTurnCard
-                        threadId={ThreadId.makeUnsafe(threadId)}
-                        turnId={canvas.turnId}
-                        workId={canvas.workId}
-                        workTitle={canvas.workTitle}
-                        pageId={canvas.pageId}
-                      />
-                    </div>
-                  ))}
-                {MCP_CONNECTORS_ON &&
-                  row.connectorProposalIds?.map((proposalId) => (
-                    <div key={proposalId} className="mt-2">
-                      <McpConnectorProposalCard proposalId={proposalId} />
-                    </div>
-                  ))}
-                {SWARMS_ON &&
-                  row.swarmIds?.map((swarmId) => (
-                    <div key={swarmId} className="mt-2">
-                      <SwarmCard swarmId={swarmId} />
-                    </div>
-                  ))}
-                {(() => {
-                  if (conversationOnly || !turnSummary || row.assistantTurnInProgress) return null;
-                  const checkpointFiles = turnSummary.files;
-                  if (checkpointFiles.length === 0) return null;
-                  const fileListExpanded = expandedFileListByTurnId[turnSummary.turnId] ?? false;
-                  const fileListHasMounted = Object.hasOwn(
-                    expandedFileListByTurnId,
-                    turnSummary.turnId,
-                  );
-                  const checkpointTurnCount = turnSummary.checkpointTurnCount;
-                  const checkpointTurnCounts =
-                    turnSummary.checkpointTurnCounts ??
-                    (checkpointTurnCount === undefined ? [] : [checkpointTurnCount]);
-                  const canUndo =
-                    turnSummary.status !== "missing" &&
-                    turnSummary.status !== "error" &&
-                    turnSummary.checkpointRef !== undefined &&
-                    !turnSummary.checkpointRef.startsWith("provider-diff:") &&
-                    checkpointTurnCounts.length > 0 &&
-                    onUndoTurnFiles !== undefined;
-                  const totalAdditions = checkpointFiles.reduce(
-                    (sum, file) => sum + (file.additions ?? 0),
-                    0,
-                  );
-                  const totalDeletions = checkpointFiles.reduce(
-                    (sum, file) => sum + (file.deletions ?? 0),
-                    0,
-                  );
-                  const editedFilesLabel = t("chat:edited2", {
-                    value0: checkpointFiles.length,
-                    value1: pluralize(checkpointFiles.length, "file"),
-                  });
-                  const firstCheckpointFiles = checkpointFiles.slice(0, MAX_VISIBLE_CHANGED_FILES);
-                  const overflowCheckpointFiles = checkpointFiles.slice(MAX_VISIBLE_CHANGED_FILES);
-                  const renderCheckpointFileRow = (file: (typeof checkpointFiles)[number]) => {
-                    // Hoisted out of JSX: a `??` inside an `&&` test makes React Compiler bail out ("Unexpected terminal kind `logical`").
-                    const additions = file.additions ?? 0;
-                    const deletions = file.deletions ?? 0;
-                    const fileKind = file.kind ?? "modified";
-                    return (
-                      <EditedFileRow
-                        key={file.path}
-                        filePath={file.path}
-                        fileKind={fileKind}
-                        additions={additions}
-                        deletions={deletions}
-                        workspaceRoot={workspaceRoot}
-                        keybindings={editorKeybindings}
-                        availableEditors={installedEditors}
-                        fontSize={chatTypographyStyle.fontSize}
-                        onReview={() => onOpenTurnDiff(turnSummary.turnId, file.path)}
-                      />
-                    );
-                  };
-                  return (
-                    <div className="my-3 overflow-hidden rounded-xl border border-[color:var(--color-border-light)] dark:border-[color:color-mix(in_srgb,var(--color-border-light)_55%,transparent)]">
-                      <div className="flex items-center justify-between gap-3 border-b border-[color:var(--color-border-light)] px-2.5 py-2">
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted">
-                            <ChangesIcon className="size-4 text-muted-foreground" />
-                          </span>
-                          <div className="min-w-0">
-                            <div
-                              className="truncate font-medium text-foreground"
-                              style={{ fontSize: chatTypographyStyle.fontSize }}
-                            >
-                              {editedFilesLabel}
-                            </div>
-                            {totalAdditions + totalDeletions > 0 ? (
-                              <div
-                                className="font-system-ui tabular-nums"
-                                style={{ fontSize: chatTypographyStyle.fontSize }}
-                              >
-                                <DiffStatLabel
-                                  additions={totalAdditions}
-                                  deletions={totalDeletions}
-                                />
-                              </div>
-                            ) : null}
-                          </div>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-3">
-                          {canUndo && (
-                            <button
-                              type="button"
-                              className="flex items-center gap-1 text-foreground transition-colors hover:text-muted-foreground"
-                              style={{ fontSize: chatTypographyStyle.fontSize }}
-                              onClick={() => onUndoTurnFiles(checkpointTurnCounts)}
-                            >
-                              {t("workspace:toast_undo")}
-                              <Undo2Icon className="size-3.5" />
-                            </button>
-                          )}
-                          <ReviewChangesButton
-                            label={t("chat:viewChanges")}
-                            className="py-1"
-                            style={{ fontSize: chatTypographyStyle.fontSize }}
-                            onClick={() => onOpenTurnDiff(turnSummary.turnId)}
-                          />
-                        </div>
-                      </div>
-                      {firstCheckpointFiles.map(renderCheckpointFileRow)}
-                      {overflowCheckpointFiles.length > 0 && fileListHasMounted ? (
-                        <DisclosureRegion open={fileListExpanded}>
-                          {overflowCheckpointFiles.map(renderCheckpointFileRow)}
-                        </DisclosureRegion>
-                      ) : null}
-                      {overflowCheckpointFiles.length > 0 ? (
-                        <button
-                          type="button"
-                          className="flex w-full items-center justify-start gap-1.5 bg-transparent px-2.5 py-1.5 font-system-ui font-normal text-foreground transition-colors hover:bg-[var(--color-background-button-secondary-hover)]"
-                          style={{ fontSize: chatTypographyStyle.fontSize }}
-                          aria-expanded={fileListExpanded}
-                          onClick={() => toggleFileListExpanded(turnSummary.turnId)}
-                        >
-                          <span>
-                            {fileListExpanded
-                              ? t("workspace:timeline_showLess")
-                              : t("chat:showMore2", {
-                                  value0: overflowCheckpointFiles.length,
-                                  value1: pluralize(overflowCheckpointFiles.length, "file"),
-                                })}
-                          </span>
-                          <DisclosureChevron
-                            direction="down"
-                            open={fileListExpanded}
-                            className="text-foreground"
-                          />
-                        </button>
-                      ) : null}
-                    </div>
-                  );
-                })()}
-                {pinnedSubagentEntries.length > 0 && !conversationOnly ? (
-                  <div
-                    className={cn(WORK_ROW_STACK_CLASS_NAME, "mt-3.5")}
-                    data-pinned-subagent-runs="true"
-                  >
-                    {pinnedSubagentEntries.map((workEntry) => (
-                      <TimelineWorkEntryRow
-                        key={`pinned-subagent:${row.message.id}:${workEntry.id}`}
-                        workEntry={workEntry}
-                        chatMetaFontSizePx={appTypographyScale.chatMetaPx}
-                        textFontSizePx={normalizedChatFontSizePx}
-                        density="compact"
-                        markdownCwd={markdownCwd}
-                        threadId={threadId}
-                        onImageExpand={onImageExpand}
-                        timestampFormat={timestampFormat}
-                      />
-                    ))}
-                  </div>
-                ) : null}
-                {(showPinToggle ||
-                  showForkAction ||
-                  assistantCopyState.visible ||
-                  assistantMeta.length > 0 ||
-                  goalAchievement !== null ||
-                  showDeliveredNote) && (
-                  <div
-                    className="mt-2 flex items-center gap-2 font-system-ui font-normal text-muted-foreground [&>button:first-child]:-ml-[0.4375em]"
-                    style={chatMessageFooterStyle}
-                  >
-                    {assistantCopyState.visible ? (
-                      <MessageCopyButton
-                        text={assistantCopyState.text ?? ""}
-                        {...(responseActionClassName ? { className: responseActionClassName } : {})}
-                      />
-                    ) : null}
-                    {showForkAction ? (
-                      <MessageActionButton
-                        label={t("chat:forkThreadFromThisTurn")}
-                        tooltip={t("chat:forkFromHere")}
-                        className={responseActionClassName}
-                        onClick={() => onForkFromMessage?.(row.message.id)}
-                      >
-                        <GitForkIcon className={MESSAGE_ACTION_ICON_CLASS_NAME} />
-                      </MessageActionButton>
-                    ) : null}
-                    {showPinToggle ? (
-                      <MessageActionButton
-                        label={pinActionLabel("message", messagePinned)}
-                        tooltip={
-                          messagePinned
-                            ? t("chat:timeline_unpinFromPanel")
-                            : t("chat:timeline_pinToPanel")
-                        }
-                        aria-pressed={messagePinned}
-                        className={messagePinned ? "text-foreground" : responseActionClassName}
-                        onClick={() => onTogglePinMessage?.(row.message.id)}
-                      >
-                        <PinIcon className={MESSAGE_ACTION_ICON_CLASS_NAME} />
-                      </MessageActionButton>
-                    ) : null}
-                    {assistantMeta.length > 0 ? (
-                      <p className={cn("tabular-nums", MUTED_LABEL_TEXT_CLASS_NAME)}>
-                        {assistantMeta}
-                      </p>
-                    ) : null}
-                    {goalAchievement !== null ? (
-                      <>
-                        <div aria-hidden className="h-3 w-px shrink-0 bg-border" />
-                        <p
-                          className="flex min-w-0 items-center gap-1.5 tabular-nums"
-                          title={goalAchievement.goal}
-                        >
-                          <GoalIcon className={MESSAGE_ACTION_ICON_CLASS_NAME} />
-                          <span className="truncate">
-                            {goalAchievement.elapsedMs !== null
-                              ? t("chat:goalAchievedIn", {
-                                  value0: formatClockDuration(goalAchievement.elapsedMs),
-                                })
-                              : t("chat:goalAchieved")}
-                          </span>
-                        </p>
-                      </>
-                    ) : null}
-                    {showDeliveredNote && subagentThread ? (
-                      <SubagentDeliveredNote parentTitle={subagentThread.parentTitle} />
-                    ) : null}
-                  </div>
-                )}
-              </div>
-            </>
-          );
-        })()}
-
-      {row.kind === "proposed-plan" && (
-        <div className="min-w-0 py-0.5">
-          <ProposedPlanCard
-            planMarkdown={row.proposedPlan.planMarkdown}
-            cwd={markdownCwd}
-            workspaceRoot={workspaceRoot}
-            chatTypographyStyle={chatTypographyStyle}
-          />
-        </div>
-      )}
-
-      {row.kind === "inline-visual" && threadId ? (
-        <>
-          {row.turnHeaderSource ? renderSettledTurnHeader(row.turnHeaderSource) : null}
-          <div className="min-w-0">
-            <InlineVisual
-              threadId={ThreadId.makeUnsafe(threadId)}
-              visual={row.visual}
-              actions={inlineVisualActions}
-              onScrollIntent={handleEmbeddedScrollIntent}
-            />
-          </div>
-        </>
-      ) : null}
-
-      {row.kind === "user-input" && (
-        <UserInputExchange
-          items={row.entry.userInputExchange}
-          chatTypographyStyle={chatTypographyStyle}
-          answerTypographyStyle={userMessageTypographyStyle}
-          labelStyle={chatMessageFooterStyle}
-        />
-      )}
-
-      {(row.kind === "work" || row.kind === "message" || row.kind === "inline-visual") &&
-        row.turnEndMarker !== undefined &&
-        !conversationOnly && (
-          <div
-            className={cn("-ml-0.5 pt-1", MUTED_LABEL_TEXT_CLASS_NAME)}
-            style={{ fontSize: chatTypographyStyle.fontSize }}
-            data-stopped-turn={row.turnEndMarker.outcome === "stopped" ? "true" : undefined}
-            data-interrupted-turn={row.turnEndMarker.outcome === "interrupted" ? "true" : undefined}
-          >
-            {formatTurnHeaderLabel({ ...row.turnEndMarker, resumedBy: null }, t)}
-          </div>
-        )}
-
-      {row.kind === "working-header" && !conversationOnly && (
-        <TurnHeaderLine
-          kind="live"
-          startedAt={row.createdAt}
-          nowLabel={nowIso ? (formatClockElapsed(row.createdAt, nowIso) ?? "0s") : null}
-          resumedBy={row.resumedBy ?? null}
-          fontSize={chatTypographyStyle.fontSize}
-        />
-      )}
-
-      {row.kind === "working" &&
-        (() => {
-          const liveToolCallDisplay = liveToolCallClaim
-            ? (row.liveToolCall?.display ?? null)
-            : null;
-          const workingState = liveToolCallDisplay
-            ? liveToolCallDisplay.tone === "failed"
-              ? "tool-call-failed"
-              : "tool-call"
-            : workingIsWaitingOnUser
-              ? "waiting"
-              : workingIsThinking
-                ? "thinking"
-                : "label";
-          const shimmers = workingState !== "tool-call-failed" && workingState !== "waiting";
-          return (
-            <div
-              ref={syncAnimationsToTimelineOrigin}
-              className={cn(
-                "flex w-fit max-w-full items-center gap-1.5 py-0.5 leading-5 font-system-ui",
-                shimmers ? "shimmer-group" : null,
-                MUTED_LABEL_TEXT_CLASS_NAME,
-              )}
-              style={{ fontSize: `${appTypographyScale.chatPx}px` }}
-              data-working-indicator="true"
-              data-working-state={workingState}
-            >
-              {liveToolCallDisplay ? (
-                <LiveToolCallLine
-                  entry={liveToolCallDisplay.entry}
-                  failed={liveToolCallDisplay.tone === "failed"}
-                  threadId={threadId}
-                />
-              ) : (
-                <>
-                  {workingIcon ? (
-                    <span aria-hidden="true" className="flex shrink-0">
-                      {renderWorkEntryIcon(workingIcon, MESSAGE_ACTION_ICON_CLASS_NAME)}
-                    </span>
-                  ) : null}
-                  <span>{workingLabel}</span>
-                </>
-              )}
-            </div>
-          );
-        })()}
-
-      {row.kind === "worktree-setup" && (
-        <DisclosureRegion open={row.open}>
-          <div className="pt-0.5 pb-1">
-            <WorktreeSetupCard
-              steps={row.steps}
-              pendingAction={worktreeSetupPendingAction}
-              onResolve={onResolveWorktreeSetup}
-            />
-          </div>
-        </DisclosureRegion>
-      )}
-    </div>
+  const renderRowContent = useCallback(
+    (row: MessagesTimelineRow) => (
+      <MessagesTimelineRowContent row={row} context={rowRenderContext} />
+    ),
+    [rowRenderContext],
   );
 
   // LegendList re-renders a cached row only when its data or `extraData` changes, so every value a row reads must be carried here.
@@ -2919,60 +994,7 @@ export const MessagesTimeline = memo(function MessagesTimeline({
       toolGroupSummaryOverrides,
     ],
   );
-  const hasRenderableTranscriptContent =
-    hasMessages || rows.length > 0 || canRenderForkSourceDivider;
-  const hasScrollContainer = hasRenderableTranscriptContent || isWorking;
-  useEffect(() => {
-    if (!hasScrollContainer) return;
-    const root = timelineRootRef.current;
-    const scroller = root?.querySelector<HTMLElement>("[data-chat-scroll-container='true']");
-    if (!scroller) return;
-    scrollbarElementRef.current = scroller;
-    let hoveringEdge = false;
-    let cachedRightEdge: number | null = null;
-    const insideTransformedCanvas = scroller.closest("[data-infinity-world]") !== null;
-    const measureRightEdge = () => {
-      cachedRightEdge = scroller.getBoundingClientRect().right;
-    };
-    const resizeObserver =
-      typeof ResizeObserver === "function" ? new ResizeObserver(measureRightEdge) : null;
-    resizeObserver?.observe(scroller);
-    const setEdgeHover = (next: boolean) => {
-      if (hoveringEdge === next) return;
-      hoveringEdge = next;
-      if (next) {
-        scroller.setAttribute("data-chat-scrollbar-edge", "true");
-      } else {
-        scroller.removeAttribute("data-chat-scrollbar-edge");
-      }
-    };
-    const handlePointerEnter = () => {
-      measureRightEdge();
-    };
-    const handlePointerMove = (event: PointerEvent) => {
-      if (event.pointerType === "touch") return;
-      if (cachedRightEdge === null || insideTransformedCanvas) {
-        measureRightEdge();
-      }
-      setEdgeHover(event.clientX >= (cachedRightEdge ?? 0) - 20);
-    };
-    const handlePointerLeave = () => {
-      cachedRightEdge = null;
-      setEdgeHover(false);
-    };
-    window.addEventListener("resize", measureRightEdge, { passive: true });
-    scroller.addEventListener("pointerenter", handlePointerEnter, { passive: true });
-    scroller.addEventListener("pointermove", handlePointerMove, { passive: true });
-    scroller.addEventListener("pointerleave", handlePointerLeave, { passive: true });
-    return () => {
-      resizeObserver?.disconnect();
-      window.removeEventListener("resize", measureRightEdge);
-      scroller.removeEventListener("pointerenter", handlePointerEnter);
-      scroller.removeEventListener("pointermove", handlePointerMove);
-      scroller.removeEventListener("pointerleave", handlePointerLeave);
-      scroller.removeAttribute("data-chat-scrollbar-edge");
-    };
-  }, [hasScrollContainer]);
+
   if (!hasScrollContainer) {
     return (
       <div className="flex h-full flex-col">
@@ -3052,849 +1074,3 @@ export const MessagesTimeline = memo(function MessagesTimeline({
     </InlineVisualEmbedContext.Provider>
   );
 });
-
-type TimelineMessage = Extract<MessagesTimelineRow, { kind: "message" }>["message"];
-type SettledTurnCollapseTransition = {
-  open: boolean;
-  items: readonly CollapsedTurnItem[];
-};
-type SettledTurnCollapseTimer = {
-  closeFrame: number | null;
-  cleanupTimeout: number | null;
-};
-
-function sameTimelineStructure(
-  previous: readonly MessagesTimelineRow[],
-  next: readonly MessagesTimelineRow[],
-): boolean {
-  if (previous.length !== next.length) return false;
-  for (let i = 0; i < next.length; i += 1) {
-    const before = previous[i]!;
-    const after = next[i]!;
-    if (before === after) continue;
-    if (before.id !== after.id || before.kind !== after.kind) return false;
-    if (before.kind !== "message" || after.kind !== "message") continue;
-    if (
-      before.message.id !== after.message.id ||
-      before.message.role !== after.message.role ||
-      before.message.source !== after.message.source ||
-      before.message.dispatchOrigin !== after.message.dispatchOrigin ||
-      before.message.streaming !== after.message.streaming ||
-      before.assistantTurnInProgress !== after.assistantTurnInProgress ||
-      before.collapsedTurnItems !== after.collapsedTurnItems
-    )
-      return false;
-  }
-  return true;
-}
-
-function useMessageSendEnterAnimations(
-  rows: readonly MessagesTimelineRow[],
-  enteringUserMessageIds: ReadonlySet<MessageId>,
-): ReadonlySet<string> {
-  const [enteringRowIds, setEnteringRowIds] = useState<ReadonlySet<string>>(() => new Set());
-  const previousRowIdsRef = useRef<ReadonlySet<string> | null>(null);
-  const cleanupTimeoutsRef = useRef<number[]>([]);
-
-  useLayoutEffect(() => {
-    applyMessageSendEnterAnimation({
-      rows,
-      enteringUserMessageIds,
-      previousRowIdsRef,
-      cleanupTimeoutsRef,
-      setEnteringRowIds,
-    });
-  }, [enteringUserMessageIds, rows]);
-
-  useEffect(
-    () => () => {
-      for (const timeoutId of cleanupTimeoutsRef.current) {
-        window.clearTimeout(timeoutId);
-      }
-      cleanupTimeoutsRef.current = [];
-    },
-    [],
-  );
-
-  return enteringRowIds;
-}
-
-// Module helper (not compiled) keeps this synchronous setState out of the hook without deferring to a rAF that would flash a frame.
-function applyMessageSendEnterAnimation(params: {
-  rows: readonly MessagesTimelineRow[];
-  enteringUserMessageIds: ReadonlySet<MessageId>;
-  previousRowIdsRef: RefObject<ReadonlySet<string> | null>;
-  cleanupTimeoutsRef: RefObject<number[]>;
-  setEnteringRowIds: Dispatch<SetStateAction<ReadonlySet<string>>>;
-}): void {
-  const { rows, enteringUserMessageIds, previousRowIdsRef, cleanupTimeoutsRef, setEnteringRowIds } =
-    params;
-  const currentRowIds = new Set(rows.map((row) => row.id));
-  const previousRowIds = previousRowIdsRef.current;
-  previousRowIdsRef.current = currentRowIds;
-  if (enteringUserMessageIds.size === 0) return;
-
-  const freshUserRowIds = rows
-    .filter(
-      (row) =>
-        row.kind === "message" &&
-        row.message.role === "user" &&
-        enteringUserMessageIds.has(row.message.id) &&
-        (previousRowIds === null || !previousRowIds.has(row.id)),
-    )
-    .map((row) => row.id);
-  if (freshUserRowIds.length === 0) {
-    return;
-  }
-
-  setEnteringRowIds((current) => {
-    const next = new Set(current);
-    for (const rowId of freshUserRowIds) {
-      next.add(rowId);
-    }
-    return next;
-  });
-
-  const cleanupTimeout = window.setTimeout(() => {
-    cleanupTimeoutsRef.current = cleanupTimeoutsRef.current.filter((id) => id !== cleanupTimeout);
-    setEnteringRowIds((current) => {
-      const next = new Set(current);
-      for (const rowId of freshUserRowIds) {
-        next.delete(rowId);
-      }
-      return next.size === current.size ? current : next;
-    });
-  }, MESSAGE_SEND_ENTER_ANIMATION_MS + MESSAGE_SEND_ENTER_CLEANUP_BUFFER_MS);
-  cleanupTimeoutsRef.current.push(cleanupTimeout);
-}
-
-interface WorktreeSetupPresentation {
-  snapshot: WorktreeSetupSnapshot;
-  open: boolean;
-}
-
-function useWorktreeSetupPresentation(
-  worktreeSetup: WorktreeSetupSnapshot | null,
-): WorktreeSetupPresentation | null {
-  const [presented, setPresented] = useState<WorktreeSetupPresentation | null>(null);
-  const closeFrameRef = useRef<number | null>(null);
-  const cleanupTimeoutRef = useRef<number | null>(null);
-
-  const clearCloseTimers = useCallback(() => {
-    if (closeFrameRef.current !== null) {
-      window.cancelAnimationFrame(closeFrameRef.current);
-      closeFrameRef.current = null;
-    }
-    if (cleanupTimeoutRef.current !== null) {
-      window.clearTimeout(cleanupTimeoutRef.current);
-      cleanupTimeoutRef.current = null;
-    }
-  }, []);
-
-  useLayoutEffect(() => {
-    reconcileWorktreeSetupPresentation({
-      worktreeSetup,
-      presented,
-      clearCloseTimers,
-      closeFrameRef,
-      cleanupTimeoutRef,
-      setPresented,
-    });
-  }, [worktreeSetup, presented, clearCloseTimers]);
-
-  useLayoutEffect(() => clearCloseTimers, [clearCloseTimers]);
-
-  return presented;
-}
-
-// Module helper (not compiled) keeps the synchronous open setState out of the compiled hook and keeps its order against the close timers.
-function reconcileWorktreeSetupPresentation(params: {
-  worktreeSetup: WorktreeSetupSnapshot | null;
-  presented: WorktreeSetupPresentation | null;
-  clearCloseTimers: () => void;
-  closeFrameRef: RefObject<number | null>;
-  cleanupTimeoutRef: RefObject<number | null>;
-  setPresented: Dispatch<SetStateAction<WorktreeSetupPresentation | null>>;
-}): void {
-  const {
-    worktreeSetup,
-    presented,
-    clearCloseTimers,
-    closeFrameRef,
-    cleanupTimeoutRef,
-    setPresented,
-  } = params;
-  if (worktreeSetup) {
-    clearCloseTimers();
-    setPresented((current) =>
-      current?.open && current.snapshot === worktreeSetup
-        ? current
-        : { snapshot: worktreeSetup, open: true },
-    );
-    return;
-  }
-  if (!presented?.open || closeFrameRef.current !== null) {
-    return;
-  }
-  closeFrameRef.current = window.requestAnimationFrame(() => {
-    closeFrameRef.current = null;
-    setPresented((current) => (current?.open ? { ...current, open: false } : current));
-    cleanupTimeoutRef.current = window.setTimeout(() => {
-      cleanupTimeoutRef.current = null;
-      setPresented(null);
-    }, DISCLOSURE_TRANSITION_MS + DISCLOSURE_CLEANUP_BUFFER_MS);
-  });
-}
-
-function useSettledTurnCollapseTransitions(
-  rows: readonly MessagesTimelineRow[],
-): Readonly<Record<string, SettledTurnCollapseTransition>> {
-  const [transitions, setTransitions] = useState<Record<string, SettledTurnCollapseTransition>>({});
-  const previousAssistantMessageIdsRef = useRef<ReadonlySet<string>>(new Set());
-  const previousCollapsedItemsRef = useRef<ReadonlyMap<string, readonly CollapsedTurnItem[]>>(
-    new Map(),
-  );
-  const watchedLiveMessageIdsRef = useRef(new Set<string>());
-  const timersRef = useRef(new Map<string, SettledTurnCollapseTimer>());
-
-  const clearTransitionTimer = useCallback((messageId: string) => {
-    const timer = timersRef.current.get(messageId);
-    if (!timer) {
-      return;
-    }
-    if (timer.closeFrame !== null) {
-      window.cancelAnimationFrame(timer.closeFrame);
-    }
-    if (timer.cleanupTimeout !== null) {
-      window.clearTimeout(timer.cleanupTimeout);
-    }
-    timersRef.current.delete(messageId);
-  }, []);
-
-  const scheduleTransitionClose = useCallback(
-    (messageId: string) => {
-      clearTransitionTimer(messageId);
-      const closeFrame = window.requestAnimationFrame(() => {
-        const timer = timersRef.current.get(messageId);
-        if (!timer) {
-          return;
-        }
-        timersRef.current.set(messageId, { ...timer, closeFrame: null });
-        setTransitions((current) => {
-          const transition = current[messageId];
-          if (!transition || !transition.open) {
-            return current;
-          }
-          return {
-            ...current,
-            [messageId]: { ...transition, open: false },
-          };
-        });
-
-        const cleanupTimeout = window.setTimeout(() => {
-          timersRef.current.delete(messageId);
-          setTransitions((current) => {
-            if (!current[messageId]) {
-              return current;
-            }
-            const next = { ...current };
-            delete next[messageId];
-            return next;
-          });
-        }, DISCLOSURE_TRANSITION_MS + DISCLOSURE_CLEANUP_BUFFER_MS);
-        timersRef.current.set(messageId, { closeFrame: null, cleanupTimeout });
-      });
-      timersRef.current.set(messageId, { closeFrame, cleanupTimeout: null });
-    },
-    [clearTransitionTimer],
-  );
-
-  useLayoutEffect(() => {
-    applySettledTurnCollapseTransitions({
-      rows,
-      previousAssistantMessageIdsRef,
-      previousCollapsedItemsRef,
-      watchedLiveMessageIdsRef,
-      clearTransitionTimer,
-      scheduleTransitionClose,
-      setTransitions,
-    });
-  }, [clearTransitionTimer, rows, scheduleTransitionClose]);
-
-  useEffect(
-    () => () => {
-      for (const messageId of Array.from(timersRef.current.keys())) {
-        clearTransitionTimer(messageId);
-      }
-    },
-    [clearTransitionTimer],
-  );
-
-  return transitions;
-}
-
-// Module helper (not compiled): the open state must commit before scheduleTransitionClose schedules the closing rAF.
-function applySettledTurnCollapseTransitions(params: {
-  rows: readonly MessagesTimelineRow[];
-  previousAssistantMessageIdsRef: RefObject<ReadonlySet<string>>;
-  previousCollapsedItemsRef: RefObject<ReadonlyMap<string, readonly CollapsedTurnItem[]>>;
-  watchedLiveMessageIdsRef: RefObject<Set<string>>;
-  clearTransitionTimer: (messageId: string) => void;
-  scheduleTransitionClose: (messageId: string) => void;
-  setTransitions: Dispatch<SetStateAction<Record<string, SettledTurnCollapseTransition>>>;
-}): void {
-  const {
-    rows,
-    previousAssistantMessageIdsRef,
-    previousCollapsedItemsRef,
-    watchedLiveMessageIdsRef,
-    clearTransitionTimer,
-    scheduleTransitionClose,
-    setTransitions,
-  } = params;
-  const currentAssistantMessageIds = new Set<string>();
-  const currentCollapsed = new Map<string, readonly CollapsedTurnItem[]>();
-  const watchedLiveMessageIds = watchedLiveMessageIdsRef.current;
-
-  for (const row of rows) {
-    if (row.kind !== "message" || row.message.role !== "assistant") {
-      continue;
-    }
-    const messageId = row.message.id;
-    currentAssistantMessageIds.add(messageId);
-    if (row.assistantTurnInProgress || row.message.streaming) {
-      watchedLiveMessageIds.add(messageId);
-    }
-    if (row.collapsedTurnItems && row.collapsedTurnItems.length > 0) {
-      currentCollapsed.set(messageId, row.collapsedTurnItems);
-    }
-  }
-
-  for (const messageId of watchedLiveMessageIds) {
-    if (!currentAssistantMessageIds.has(messageId)) {
-      watchedLiveMessageIds.delete(messageId);
-    }
-  }
-
-  const previousAssistantMessageIds = previousAssistantMessageIdsRef.current;
-  const previousCollapsedItems = previousCollapsedItemsRef.current;
-  const startedTransitions: Array<{
-    messageId: string;
-    items: readonly CollapsedTurnItem[];
-  }> = [];
-
-  for (const [messageId, items] of currentCollapsed) {
-    if (
-      watchedLiveMessageIds.has(messageId) &&
-      previousAssistantMessageIds.has(messageId) &&
-      !previousCollapsedItems.has(messageId)
-    ) {
-      startedTransitions.push({ messageId, items });
-    }
-  }
-
-  previousAssistantMessageIdsRef.current = currentAssistantMessageIds;
-  previousCollapsedItemsRef.current = currentCollapsed;
-
-  setTransitions((current) => {
-    let next: Record<string, SettledTurnCollapseTransition> | null = null;
-    const ensureNext = () => {
-      next ??= { ...current };
-      return next;
-    };
-
-    for (const messageId of Object.keys(current)) {
-      if (!currentCollapsed.has(messageId)) {
-        clearTransitionTimer(messageId);
-        delete ensureNext()[messageId];
-      }
-    }
-
-    for (const transition of startedTransitions) {
-      ensureNext()[transition.messageId] = {
-        open: true,
-        items: transition.items,
-      };
-    }
-
-    return next ?? current;
-  });
-
-  for (const transition of startedTransitions) {
-    scheduleTransitionClose(transition.messageId);
-  }
-}
-
-function useOptionalEventCallback<Args extends unknown[], Result>(
-  callback: ((...args: Args) => Result) | undefined,
-): ((...args: Args) => Result) | undefined {
-  const stableCallback = useStableCallback((...args: Args) => callback!(...args));
-  return callback ? stableCallback : undefined;
-}
-
-type MessageTimelineRow = Extract<MessagesTimelineRow, { kind: "message" }>;
-type FileDiffStat = { additions: number; deletions: number };
-
-const EMPTY_FILE_DIFF_STATS: ReadonlyMap<string, FileDiffStat> = new Map();
-const knownAbsoluteFilePathsByRow = new WeakMap<MessageTimelineRow, string[]>();
-const fileDiffStatsByTurnSummary = new WeakMap<
-  TurnDiffSummary,
-  ReadonlyMap<string, FileDiffStat>
->();
-
-function knownAbsoluteFilePathsForRow(row: MessageTimelineRow): string[] {
-  const cached = knownAbsoluteFilePathsByRow.get(row);
-  if (cached) return cached;
-  const paths = collectAbsoluteFilePathsFromWorkEntries([
-    ...(row.leadingWorkEntries ?? []),
-    ...(row.inlineWorkEntries ?? []),
-    ...(row.collapsedTurnItems ?? []).flatMap((item) => (item.kind === "work" ? [item.entry] : [])),
-  ]);
-  knownAbsoluteFilePathsByRow.set(row, paths);
-  return paths;
-}
-
-function fileDiffStatByPathForTurnSummary(
-  turnSummary: TurnDiffSummary | undefined,
-): ReadonlyMap<string, FileDiffStat> {
-  if (!turnSummary) return EMPTY_FILE_DIFF_STATS;
-  const cached = fileDiffStatsByTurnSummary.get(turnSummary);
-  if (cached) return cached;
-  const stats = new Map(
-    turnSummary.files.map((file) => [
-      file.path,
-      { additions: file.additions ?? 0, deletions: file.deletions ?? 0 },
-    ]),
-  );
-  fileDiffStatsByTurnSummary.set(turnSummary, stats);
-  return stats;
-}
-
-// Module scope: the per-message cache is written while rows render, which React Compiler rejects inside a component.
-function createInlineVisualEmbedResolverCache(
-  owners: ReadonlyMap<string, string>,
-  renderInlineVisual: (visualId: string) => ReactNode,
-): (messageId: string) => (visualId: string) => ReactNode {
-  const resolvers = new Map<string, (visualId: string) => ReactNode>();
-  return (messageId) => {
-    let resolver = resolvers.get(messageId);
-    if (!resolver) {
-      resolver = (visualId) =>
-        owners.get(visualId) === messageId ? renderInlineVisual(visualId) : null;
-      resolvers.set(messageId, resolver);
-    }
-    return resolver;
-  };
-}
-
-const UserImageAttachmentThumbnail = memo(function UserImageAttachmentThumbnail(props: {
-  image: Extract<NonNullable<TimelineMessage["attachments"]>[number], { type: "image" }>;
-  userImages: Array<
-    Extract<NonNullable<TimelineMessage["attachments"]>[number], { type: "image" }>
-  >;
-  onImageExpand: (preview: ExpandedImagePreview) => void;
-  onTimelineImageLoad: () => void;
-  resolvedTheme: "light" | "dark";
-}) {
-  const { t } = useTranslation();
-  const tileUrl = props.image.thumbnailUrl ?? props.image.previewUrl;
-
-  const {
-    ref: imageRef,
-    src: imageSrc,
-    error: imageError,
-    onLoad: onImageLoad,
-    onError: onImageError,
-  } = useExecutionImageSource(tileUrl);
-  return (
-    <button
-      type="button"
-      className="flex size-15 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-background/82 text-left shadow-[0_1px_0_rgba(255,255,255,0.2)_inset] transition-colors hover:bg-background/94"
-      aria-label={t("chat:preview", { value0: props.image.name })}
-      title={props.image.name}
-      onClick={() => {
-        const preview = buildExpandedImagePreview(props.userImages, props.image.id);
-        if (!preview) return;
-        props.onImageExpand(preview);
-      }}
-    >
-      {tileUrl && !imageError ? (
-        <img
-          ref={imageRef}
-          src={imageSrc}
-          alt={props.image.name}
-          loading="lazy"
-          decoding="async"
-          className="size-full object-cover"
-          onLoad={(event) => {
-            if (onImageLoad(event)) props.onTimelineImageLoad();
-          }}
-          onError={(event) => {
-            if (onImageError(event)) props.onTimelineImageLoad();
-          }}
-        />
-      ) : (
-        <div className="flex size-full items-center justify-center">
-          <FileEntryIcon
-            pathValue={props.image.name}
-            kind="file"
-            theme={props.resolvedTheme}
-            className="size-4 opacity-70"
-          />
-        </div>
-      )}
-    </button>
-  );
-});
-
-function renderFindWrappedText(
-  text: string,
-  keyPrefix: string,
-  query: string | undefined,
-  activeRange: { startOffset: number; endOffset: number } | null,
-  sourceOffset = 0,
-): ReactNode {
-  if (!query) {
-    return text;
-  }
-  const parts = splitTextWithFindMatches(text, query, activeRange, sourceOffset);
-  if (parts.length === 1 && !parts[0]!.match) {
-    return text;
-  }
-  return parts.map((part, partIndex) =>
-    part.match ? (
-      <span
-        key={`${keyPrefix}:${partIndex}`}
-        className={part.active ? "chat-find-match chat-find-match-active" : "chat-find-match"}
-        data-chat-find-match={part.active ? "active" : "true"}
-        data-chat-find-start={part.startOffset}
-      >
-        {part.text}
-      </span>
-    ) : (
-      part.text
-    ),
-  );
-}
-
-function renderUserMessageInlineText(
-  text: string,
-  keyPrefix: string,
-  resolvedTheme: "light" | "dark",
-  mentionReferences: ReadonlyArray<ProviderMentionReference> = [],
-  findQuery?: string,
-  findActiveRange: { startOffset: number; endOffset: number } | null = null,
-): ReactNode[] {
-  let sourceOffset = 0;
-  return splitPromptIntoDisplaySegments(text, mentionReferences).flatMap((segment, index) => {
-    const key = `${keyPrefix}:${index}`;
-    if (segment.type === "text") {
-      const content =
-        segment.text.length > 0
-          ? [
-              <span key={`${key}:text`}>
-                {renderFindWrappedText(
-                  segment.text,
-                  `${key}:find`,
-                  findQuery,
-                  findActiveRange,
-                  sourceOffset,
-                )}
-              </span>,
-            ]
-          : [];
-      sourceOffset += segment.text.length;
-      return content;
-    }
-    if (segment.type === "skill") {
-      const chip = <InlineSkillChip skillName={segment.name} />;
-      const highlighted =
-        findQuery && collectCaseInsensitiveSubstringRanges(segment.name, findQuery).length > 0 ? (
-          <span
-            key={`${key}:skill`}
-            className="chat-find-match"
-            data-chat-find-match="true"
-            data-chat-find-start={sourceOffset}
-          >
-            {chip}
-          </span>
-        ) : (
-          <span key={`${key}:skill`}>{chip}</span>
-        );
-      sourceOffset += segment.name.length;
-      return [highlighted];
-    }
-    if (segment.type === "mention") {
-      return [
-        <InlineMentionChip
-          key={`${key}:mention`}
-          path={segment.path}
-          theme={resolvedTheme}
-          mentionReferences={mentionReferences}
-          {...(segment.kind ? { kind: segment.kind } : {})}
-        />,
-      ];
-    }
-    if (segment.type === "agent-mention") {
-      return [<InlineAgentChip key={`${key}:agent`} alias={segment.alias} color={segment.color} />];
-    }
-    if (segment.type === "link") {
-      return [<InlineLinkChip key={`${key}:link`} url={segment.url} interactive />];
-    }
-    if (segment.type === "slash-command") {
-      return [<InlineSlashCommandChip key={`${key}:command`} command={segment.command} />];
-    }
-    return [];
-  });
-}
-
-function hasOnlyInlineSkillChips(
-  text: string,
-  mentionReferences: ReadonlyArray<ProviderMentionReference> = [],
-): boolean {
-  const segments = splitPromptIntoDisplaySegments(text, mentionReferences);
-  let skillCount = 0;
-
-  for (const segment of segments) {
-    if (segment.type === "skill") {
-      skillCount += 1;
-      continue;
-    }
-    if (segment.type === "text" && segment.text.trim().length === 0) {
-      continue;
-    }
-    return false;
-  }
-
-  return skillCount > 0;
-}
-
-const UserMessageEditForm = memo(function UserMessageEditForm(props: {
-  initialValue: string;
-  disabled: boolean;
-  allowEmpty: boolean;
-  chatTypographyStyle: CSSProperties;
-  borderClassName: string;
-  onCancel: () => void;
-  onSubmit: (value: string) => void;
-}) {
-  const { t } = useTranslation();
-
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [draft, setDraft] = useState(props.initialValue);
-  const canSubmit = canSubmitUserMessageEdit({
-    draft,
-    allowEmpty: props.allowEmpty,
-    disabled: props.disabled,
-  });
-
-  useEffect(() => {
-    const textarea = textareaRef.current;
-    if (!textarea) {
-      return;
-    }
-    textarea.focus();
-    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
-  }, []);
-
-  useEffect(() => {
-    const textarea = textareaRef.current;
-    if (!textarea) {
-      return;
-    }
-    textarea.style.height = "auto";
-    textarea.style.height = `${textarea.scrollHeight}px`;
-  }, [draft]);
-
-  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      props.onCancel();
-      return;
-    }
-    if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-      event.preventDefault();
-      if (canSubmit) {
-        props.onSubmit(draft);
-      }
-    }
-  };
-
-  return (
-    <form
-      className={cn(
-        "w-full",
-        USER_MESSAGE_BUBBLE_BACKGROUND_CLASS_NAME,
-        USER_MESSAGE_BUBBLE_MULTILINE_RADIUS_CLASS_NAME,
-        props.borderClassName,
-        USER_MESSAGE_BUBBLE_SHELL_CHROME_CLASS_NAME,
-      )}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (canSubmit) {
-          props.onSubmit(draft);
-        }
-      }}
-    >
-      <textarea
-        ref={textareaRef}
-        value={draft}
-        disabled={props.disabled}
-        rows={1}
-        aria-label={t("chat:timeline_editMessage")}
-        className="max-h-60 min-h-0 w-full resize-none overflow-y-auto border-0 bg-transparent p-0 font-system-ui text-foreground outline-none placeholder:text-[var(--color-text-foreground-tertiary)] disabled:opacity-70"
-        style={props.chatTypographyStyle}
-        onChange={(event) => setDraft(event.target.value)}
-        onKeyDown={handleKeyDown}
-      />
-      <div className="mt-2 flex justify-end gap-2">
-        <Button
-          type="button"
-          size="xs"
-          variant="outline"
-          className="rounded-full px-2.5"
-          style={props.chatTypographyStyle}
-          disabled={props.disabled}
-          onClick={props.onCancel}
-        >
-          {t("common:form_cancel")}
-        </Button>
-        <Button
-          type="submit"
-          size="xs"
-          className="rounded-full px-2.5"
-          style={props.chatTypographyStyle}
-          disabled={!canSubmit}
-        >
-          {t("chat:send")}
-        </Button>
-      </div>
-    </form>
-  );
-});
-
-const UserMessageBody = memo(function UserMessageBody(props: {
-  text: string;
-  mentionReferences: ReadonlyArray<ProviderMentionReference>;
-  terminalContexts: ParsedTerminalContextEntry[];
-  chatTypographyStyle: CSSProperties;
-  resolvedTheme: "light" | "dark";
-  markdownCwd: string | undefined;
-  findQuery?: string;
-  findActiveRange?: { startOffset: number; endOffset: number } | null;
-}) {
-  if (props.terminalContexts.length > 0) {
-    const markdownText = resolveUserMessageMarkdownText(props.text, props.terminalContexts);
-    if (markdownText.length === 0) {
-      return null;
-    }
-    return (
-      <ChatMarkdown
-        text={markdownText}
-        cwd={props.markdownCwd}
-        directionMode="auto-blocks"
-        variant="user"
-        mentionReferences={props.mentionReferences}
-        terminalContexts={props.terminalContexts}
-        className="font-system-ui wrap-break-word"
-        style={props.chatTypographyStyle}
-        findQuery={props.findQuery}
-        findActiveRange={props.findActiveRange}
-      />
-    );
-  }
-
-  if (props.text.length === 0) {
-    return null;
-  }
-
-  if (
-    props.terminalContexts.length === 0 &&
-    hasOnlyInlineSkillChips(props.text, props.mentionReferences)
-  ) {
-    return (
-      <div
-        className="flex max-w-full min-w-0 items-center leading-none text-foreground [&>span]:translate-y-0"
-        style={props.chatTypographyStyle}
-      >
-        {renderUserMessageInlineText(
-          props.text,
-          "user-message-inline-chip-only",
-          props.resolvedTheme,
-          props.mentionReferences,
-          props.findQuery,
-          props.findActiveRange ?? null,
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <ChatMarkdown
-      variant="user"
-      text={props.text}
-      cwd={props.markdownCwd}
-      directionMode="auto-blocks"
-      isStreaming={false}
-      mentionReferences={props.mentionReferences}
-      className="font-system-ui"
-      style={props.chatTypographyStyle}
-      findQuery={props.findQuery}
-      findActiveRange={props.findActiveRange}
-    />
-  );
-});
-
-function UserInputExchange(props: {
-  items: ReadonlyArray<WorkLogUserInputExchangeItem>;
-  chatTypographyStyle: CSSProperties;
-  answerTypographyStyle: CSSProperties;
-  labelStyle: CSSProperties;
-}) {
-  const { t } = useTranslation();
-
-  return (
-    <div className="flex min-w-0 flex-col gap-2 py-0.5">
-      {props.items.map((item) => {
-        const compact =
-          item.answer !== null &&
-          item.options.length > 0 &&
-          item.header.trim() === item.question.trim();
-        const answer = (
-          <p className="whitespace-pre-wrap break-words" style={props.answerTypographyStyle}>
-            {item.answer ?? t("chat:noAnswer")}
-          </p>
-        );
-        return (
-          <div key={item.id} className="flex min-w-0 flex-col gap-2">
-            <div className={cn(USER_INPUT_EXCHANGE_BUBBLE_CLASS_NAME, "self-start")}>
-              {!compact && (
-                <p className={MUTED_LABEL_TEXT_CLASS_NAME} style={props.labelStyle}>
-                  {item.header}
-                </p>
-              )}
-              <p className="whitespace-pre-wrap break-words" style={props.chatTypographyStyle}>
-                {item.question}
-              </p>
-              {compact
-                ? answer
-                : item.options.length > 0 && (
-                    <p className="text-muted-foreground" style={props.labelStyle}>
-                      {item.options.join(" · ")}
-                    </p>
-                  )}
-            </div>
-            {!compact && (
-              <div className={cn(USER_INPUT_EXCHANGE_BUBBLE_CLASS_NAME, "self-end")}>
-                <p className={MUTED_LABEL_TEXT_CLASS_NAME} style={props.labelStyle}>
-                  {t("chat:answer")}
-                </p>
-                {answer}
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
